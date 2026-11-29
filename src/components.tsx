@@ -38,6 +38,7 @@ function MenuDrawer(props: { open: boolean; onClose: () => void; favoriteCount: 
           {props.favoriteCount > 0 && <span className="menu-count">{props.favoriteCount}</span>}
         </a>
         <a href={href('reminders')}>תזכורות לאירועים</a>
+        <a href={href('chips')}>סורק צ׳יפים לפוקר</a>
         <a href={href('profile')}>{props.signedIn ? 'החשבון שלי' : 'התחברות או הרשמה'}</a>
         {props.isAdmin && <a href={href('admin')}>ניהול הקטלוג</a>}
       </nav>

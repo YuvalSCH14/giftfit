@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { handle, type ApiRequest, type ApiResponse, type Config } from '../server/app';
+import { ScanFailed, type ChipScanner, type ScanInput } from '../server/chips';
 import { MemoryStore, storeFromEnv, type Store } from '../server/store';
 import type { Bootstrap } from '../src/api-types';
 import { DEMO_CATALOG } from './fixtures/demo-catalog';
@@ -7,7 +8,7 @@ import { DEMO_CATALOG } from './fixtures/demo-catalog';
 const config: Config = { seed: DEMO_CATALOG, adminEmails: ['boss@example.com'], adminSetupCode: 'setup-123' };
 
 /** A browser stand-in: keeps the session cookie between calls. */
-function client(store: Store | null, ip = '1.1.1.1') {
+function client(store: Store | null, ip = '1.1.1.1', settings: Config = config) {
   let cookie = '';
   const call = async (method: string, path: string, body?: unknown, extra: Partial<ApiRequest> = {}): Promise<ApiResponse> => {
     const [pathname, query = ''] = path.split('?');
@@ -26,7 +27,7 @@ function client(store: Store | null, ip = '1.1.1.1') {
         ...extra,
       },
       store,
-      config,
+      settings,
     );
     for (const header of response.cookies ?? []) cookie = header.split(';')[0].split('=')[1];
     return response;
@@ -243,5 +244,71 @@ describe('catalog management', () => {
     expect(reviews[0].author).toBeTruthy();
     await boss.post('/reviews/delete', { giftId: 'care-kit', author: reviews[0].author });
     expect((await user.boot()).ratings).toEqual({});
+  });
+});
+
+describe('chip scanner', () => {
+  const photo = 'A'.repeat(400);
+  const chips = [
+    { color: 'black', value: 100 },
+    { color: 'green', value: 25 },
+    { color: 'red', value: 5 },
+  ];
+  const seen: ScanInput[] = [];
+  const scanner: ChipScanner = async (input) => {
+    seen.push(input);
+    return {
+      stacks: [{ stack: 'ערימה 1', color: 'red', count: 16 }],
+      counts: { black: 0, green: 0, red: 16 },
+      unlisted: [],
+      note: '',
+    };
+  };
+  const withScanner: Config = { ...config, scanChips: scanner };
+
+  it('needs an account and a configured scanner', async () => {
+    const guest = client(store, '1.1.1.1', withScanner);
+    expect(code(await guest.post('/chips/scan', { image: photo, mediaType: 'image/jpeg', chips }))).toBe('signed_out');
+
+    const signedIn = client(store);
+    await signedIn.post('/auth/register', dana);
+    expect(code(await signedIn.post('/chips/scan', { image: photo, mediaType: 'image/jpeg', chips }))).toBe('scanner_unavailable');
+  });
+
+  it('checks the photo and the chip values before scanning', async () => {
+    seen.length = 0;
+    const browser = client(store, '1.1.1.1', withScanner);
+    await browser.post('/auth/register', dana);
+    expect(code(await browser.post('/chips/scan', { image: 'not base64!', mediaType: 'image/jpeg', chips }))).toBe('bad_image');
+    expect(code(await browser.post('/chips/scan', { image: photo, mediaType: 'image/gif', chips }))).toBe('bad_image');
+    expect(code(await browser.post('/chips/scan', { image: photo, mediaType: 'image/jpeg', chips: [] }))).toBe('bad_chips');
+    expect(code(await browser.post('/chips/scan', { image: photo, mediaType: 'image/jpeg', chips: [{ color: 'red', value: -5 }] }))).toBe('bad_chips');
+    expect(seen).toHaveLength(0);
+  });
+
+  it('returns the scan and passes only the game colours to the scanner', async () => {
+    seen.length = 0;
+    const browser = client(store, '1.1.1.1', withScanner);
+    await browser.post('/auth/register', dana);
+    const response = await browser.post('/chips/scan', { image: photo, mediaType: 'image/jpeg', chips });
+    expect(response.status).toBe(200);
+    expect((response.body as { scan: { counts: Record<string, number> } }).scan.counts.red).toBe(16);
+    expect(seen[0]).toEqual({ image: photo, mediaType: 'image/jpeg', colors: ['black', 'green', 'red'] });
+  });
+
+  it('shows the scanner message when counting fails', async () => {
+    const failing: Config = { ...config, scanChips: async () => Promise.reject(new ScanFailed(504, 'לקח יותר מדי זמן')) };
+    const browser = client(store, '1.1.1.1', failing);
+    await browser.post('/auth/register', dana);
+    const response = await browser.post('/chips/scan', { image: photo, mediaType: 'image/jpeg', chips });
+    expect(response.status).toBe(504);
+    expect(response.body).toEqual({ error: { code: 'scan_failed', message: 'לקח יותר מדי זמן' } });
+  });
+
+  it('limits scans per account', async () => {
+    const browser = client(store, '1.1.1.1', withScanner);
+    await browser.post('/auth/register', dana);
+    for (let i = 0; i < 20; i++) expect((await browser.post('/chips/scan', { image: photo, mediaType: 'image/jpeg', chips })).status).toBe(200);
+    expect(code(await browser.post('/chips/scan', { image: photo, mediaType: 'image/jpeg', chips }))).toBe('too_many');
   });
 });

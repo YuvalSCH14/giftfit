@@ -98,7 +98,7 @@ export function useSearchForm() {
   return { form: state.form, submitted: state.submitted, setForm, submit, reset };
 }
 
-export type Page = 'search' | 'results' | 'gift' | 'stores' | 'favorites' | 'find' | 'profile' | 'reminders' | 'admin';
+export type Page = 'search' | 'results' | 'gift' | 'stores' | 'favorites' | 'find' | 'profile' | 'reminders' | 'admin' | 'chips';
 
 /** Link target for a screen: "#gift-care-kit", "#search", or "#" for home. */
 export function href(page?: Page, id?: string): string {

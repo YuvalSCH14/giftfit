@@ -1598,3 +1598,227 @@ h2,
 a.icon-button {
   border-radius: 12px;
 }
+
+/* Chip scanner */
+.chip-notice {
+  width: 100%;
+  max-width: 356px;
+  text-align: center;
+}
+
+.chip-notice p {
+  margin: 0;
+}
+
+.chip-values {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px 14px;
+  border: 1.5px solid var(--field-border);
+  border-radius: 18px;
+  background: var(--field);
+}
+
+.chip-values legend {
+  padding: 0 6px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.chip-values .chip-button {
+  align-self: center;
+}
+
+.chip-value-row {
+  display: grid;
+  grid-template-columns: auto 1fr 96px 40px;
+  align-items: center;
+  gap: 8px;
+}
+
+.chip-value-row select,
+.chip-value-row input {
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1.5px solid var(--field-border);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 17px;
+}
+
+.chip-value-row input {
+  text-align: center;
+}
+
+.chip-remove {
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  font-size: 18px;
+}
+
+.chip-remove:disabled {
+  opacity: 0.3;
+}
+
+.chip-swatch {
+  display: inline-block;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: 4px dashed rgba(255, 255, 255, 0.85);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.45);
+  vertical-align: middle;
+}
+
+.photo-pick {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 160px;
+  overflow: hidden;
+  border: 2px dashed var(--field-border);
+  border-radius: 18px;
+  background: #faf8f8;
+  font-size: 19px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.photo-pick:focus-within {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.photo-pick img {
+  display: block;
+  width: 100%;
+  max-height: 420px;
+  object-fit: contain;
+  background: #111;
+}
+
+.chip-hint {
+  margin: -6px 0 0;
+  font-size: 14px;
+  color: #4a4a4a;
+  text-align: center;
+}
+
+.chip-result {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 356px;
+  margin-top: 28px;
+}
+
+.chip-total {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  margin: 0;
+  padding: 16px;
+  border-radius: 18px;
+  background: var(--button);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.chip-total strong {
+  font-size: 52px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.chip-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 17px;
+}
+
+.chip-table th,
+.chip-table td {
+  padding: 8px 4px;
+  border-bottom: 1px solid #e4dfde;
+  text-align: start;
+  font-variant-numeric: tabular-nums;
+}
+
+.chip-table thead th {
+  font-size: 14px;
+  font-weight: 500;
+  color: #4a4a4a;
+}
+
+.chip-table tbody th {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.chip-table small {
+  font-size: 13px;
+  font-weight: 400;
+  color: #4a4a4a;
+}
+
+.chip-table td:last-child {
+  font-weight: 700;
+  text-align: end;
+}
+
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stepper button {
+  width: 36px;
+  height: 36px;
+  border: 1.5px solid var(--field-border);
+  border-radius: 50%;
+  background: #fff;
+  font-size: 20px;
+  line-height: 1;
+}
+
+.stepper button:disabled {
+  opacity: 0.35;
+}
+
+.stepper output {
+  min-width: 2ch;
+  font-weight: 700;
+  text-align: center;
+}
+
+.chip-stacks {
+  width: 100%;
+  font-size: 15px;
+}
+
+.chip-stacks summary {
+  min-height: 44px;
+  padding: 10px 0;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.chip-stacks ul {
+  margin: 0;
+  padding-inline-start: 18px;
+  line-height: 1.6;
+}

@@ -2,6 +2,8 @@
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { OCCASIONS, RELATIONS, parseGift, type Gift, type Occasion, type Relation } from '../src/catalog';
 import type { Bootstrap, Me, Rating, Reminder, Review } from '../src/api-types';
+import { parseChipValues } from '../src/chips';
+import { SCAN_MEDIA_TYPES, ScanFailed, type ChipScanner, type ScanMediaType } from './chips';
 import type { Store } from './store';
 
 export interface ApiRequest {
@@ -29,6 +31,8 @@ export interface Config {
   adminEmails: string[];
   /** Required to register an account whose email is in adminEmails. */
   adminSetupCode?: string;
+  /** Counts poker chips in a photo. Absent when no Anthropic API key is configured. */
+  scanChips?: ChipScanner;
 }
 
 interface UserRecord {
@@ -45,6 +49,8 @@ const SESSION_SECONDS = 60 * 60 * 24 * 30;
 const MAX_CATALOG = 500;
 const MAX_FAVORITES = 200;
 const MAX_REMINDERS = 50;
+/** Base64 characters in a chip photo; the app sends a resized JPEG well under this. */
+export const MAX_SCAN_IMAGE = 4_000_000;
 
 class ApiError extends Error {
   constructor(
@@ -422,6 +428,33 @@ async function route(req: ApiRequest, maybeStore: Store | null, config: Config):
       await requireAdmin();
       await store.cmd('DEL', 'catalog');
       return { status: 200, body: { catalog: config.seed } };
+    }
+
+    case 'POST /chips/scan': {
+      // Each scan is a paid model call, so it needs an account and is rate limited per account.
+      const user = await requireUser();
+      if (!config.scanChips) return fail(503, 'scanner_unavailable', 'סורק הצ׳יפים עוד לא הופעל באתר.');
+      const image = field(req.body, 'image');
+      if (typeof image !== 'string' || image.length < 100 || image.length > MAX_SCAN_IMAGE || !/^[A-Za-z0-9+/]+={0,2}$/.test(image)) {
+        fail(400, 'bad_image', 'התמונה לא תקינה או גדולה מדי. נסו לצלם שוב.');
+      }
+      const mediaType = field(req.body, 'mediaType');
+      if (!SCAN_MEDIA_TYPES.includes(mediaType as ScanMediaType)) fail(400, 'bad_image', 'סוג התמונה לא נתמך. צלמו תמונה רגילה (JPEG או PNG).');
+      const parsed = parseChipValues(field(req.body, 'chips'));
+      if ('error' in parsed) return fail(400, 'bad_chips', parsed.error);
+      await limit(`scan:${user.id}`, 20, 3600);
+      await limit(`scan-day:${user.id}`, 60, 86400);
+      try {
+        const scan = await config.scanChips({
+          image: image as string,
+          mediaType: mediaType as ScanMediaType,
+          colors: parsed.values.map((v) => v.color),
+        });
+        return { status: 200, body: { scan } };
+      } catch (error) {
+        if (error instanceof ScanFailed) return fail(error.status, 'scan_failed', error.message);
+        throw error;
+      }
     }
 
     default:

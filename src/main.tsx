@@ -9,6 +9,7 @@ import '@fontsource/heebo/hebrew-700.css';
 import './style.css';
 import { Profile, Reminders } from './account';
 import { Admin } from './admin';
+import { ChipScanner } from './chips-screen';
 import { closestMatches, recommend, type Relaxed } from './catalog';
 import { Header } from './components';
 import { SOON_DAYS, upcoming } from './reminders';
@@ -60,6 +61,7 @@ function App() {
   else if (page === 'profile') screen = <Profile />;
   else if (page === 'reminders') screen = <Reminders />;
   else if (page === 'admin') screen = <Admin id={id} />;
+  else if (page === 'chips') screen = <ChipScanner />;
   else if ((page === 'gift' || page === 'stores') && !app.ready) screen = null; // the catalog may still be loading
   else screen = <NotFound />;
 
