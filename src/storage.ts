@@ -1,30 +1,49 @@
 import { useCallback, useEffect, useState } from 'react';
-import { EMPTY_SEARCH, type Search } from './catalog';
+import { BUDGETS, type AgeGroup, type BudgetId, type Interest, type Occasion, type Recipient, type Region, type Relation, type Search } from './catalog';
 
 const FAVORITES_KEY = 'giftfit:favorites';
 const FORM_KEY = 'giftfit:search-form';
+const ONBOARDED_KEY = 'giftfit:onboarded';
 
-/** The questionnaire as typed: budget stays text so partial or invalid input is kept for fixing. */
-export interface SearchForm extends Omit<Search, 'budgetMin' | 'budgetMax'> {
-  budgetMin: string;
-  budgetMax: string;
+export type Purchase = 'online' | 'nearby' | 'any';
+
+/** The questionnaire answers as chosen on screen. */
+export interface SearchForm {
+  recipient: Recipient | null;
+  relation: Relation | null;
+  occasion: Occasion | null;
+  age: AgeGroup | null;
+  interests: Interest[];
+  budget: BudgetId | null;
+  /** אונליין, בקרבתי or לא משנה לי. */
+  purchase: Purchase | null;
+  /** Asked only for "בקרבתי". */
+  region: Region | null;
 }
 
-export const EMPTY_FORM: SearchForm = { ...EMPTY_SEARCH, budgetMin: '', budgetMax: '' };
-
-const toNumber = (text: string): number | null => {
-  const trimmed = text.trim();
-  if (trimmed === '') return null;
-  const value = Number(trimmed);
-  return Number.isFinite(value) ? value : null;
+export const EMPTY_FORM: SearchForm = {
+  recipient: null,
+  relation: null,
+  occasion: null,
+  age: null,
+  interests: [],
+  budget: null,
+  purchase: null,
+  region: null,
 };
 
 export function toSearch(form: SearchForm): Search {
+  const budget = form.budget ? BUDGETS[form.budget] : null;
   return {
-    ...form,
-    budgetMin: toNumber(form.budgetMin),
-    budgetMax: toNumber(form.budgetMax),
-    region: form.fulfilment === 'pickup' ? form.region : null,
+    recipient: form.recipient,
+    relation: form.relation,
+    occasion: form.occasion,
+    age: form.age,
+    interests: form.interests,
+    budgetMin: budget?.min ?? null,
+    budgetMax: budget?.max ?? null,
+    fulfilment: form.purchase === 'online' ? 'delivery' : form.purchase === 'nearby' ? 'pickup' : null,
+    region: form.purchase === 'nearby' ? form.region : null,
   };
 }
 
@@ -87,7 +106,9 @@ interface StoredForm {
 export function useSearchForm() {
   const [state, setState] = useState<StoredForm>(() => {
     const stored = read<Partial<StoredForm>>(session(), FORM_KEY, {});
-    return { form: { ...EMPTY_FORM, ...stored.form }, submitted: stored.submitted === true };
+    // Answers saved by an older version of the questionnaire are dropped.
+    const saved = stored.form && 'purchase' in stored.form ? stored.form : null;
+    return { form: { ...EMPTY_FORM, ...saved }, submitted: saved !== null && stored.submitted === true };
   });
 
   useEffect(() => write(session(), FORM_KEY, state), [state]);
@@ -98,7 +119,7 @@ export function useSearchForm() {
   return { form: state.form, submitted: state.submitted, setForm, submit, reset };
 }
 
-export type Page = 'search' | 'results' | 'gift' | 'stores' | 'favorites' | 'find' | 'profile' | 'reminders' | 'admin';
+export type Page = 'welcome' | 'search' | 'results' | 'gift' | 'stores' | 'favorites' | 'find' | 'profile' | 'reminders' | 'admin';
 
 /** Link target for a screen: "#gift-care-kit", "#search", or "#" for home. */
 export function href(page?: Page, id?: string): string {
@@ -135,4 +156,14 @@ export function navigate(page?: Page, id?: string) {
 export function goBack() {
   if (window.history.length > 1) window.history.back();
   else navigate();
+}
+
+/** Whether this device has already seen the welcome screens. */
+export function useOnboarded(): [boolean, () => void] {
+  const [done, setDone] = useState(() => read<boolean>(local(), ONBOARDED_KEY, false) === true);
+  const finish = useCallback(() => {
+    write(local(), ONBOARDED_KEY, true);
+    setDone(true);
+  }, []);
+  return [done, finish];
 }

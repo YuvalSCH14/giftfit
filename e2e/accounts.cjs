@@ -6,6 +6,8 @@ const log = (ok, msg) => { if (!ok) fails++; console.log((ok ? 'PASS ' : 'FAIL '
 (async () => {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 430, height: 932 }, deviceScaleFactor: Number(process.env.SCALE || 1), hasTouch: true, isMobile: true });
+  // These checks start past the first-visit welcome screens.
+  await ctx.addInitScript(() => localStorage.setItem('giftfit:onboarded', 'true'));
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -72,22 +74,22 @@ const log = (ok, msg) => { if (!ok) fails++; console.log((ok ? 'PASS ' : 'FAIL '
   await shot('reminders');
   await page.getByRole('button', { name: 'למצוא מתנה' }).click();
   await page.waitForURL(/#search/);
-  const step = (n) => page.locator('.wizard-count').filter({ hasText: `שאלה ${n} מתוך 6` }).waitFor({ timeout: 5000 });
-  const skip = () => page.getByRole('button', { name: 'דילוג על השאלה', exact: true }).click();
-  // The reminder answered the first question, so the questionnaire opens on the second.
-  await step(2);
-  log(true, 'reminder opens the questionnaire past the answered question');
+  const TITLES = ['למי המתנה?', 'הקרבה בינך לבין מקבל המתנה', 'סוג האירוע', 'גיל', 'תחומי עניין', 'תקציב', 'רכישה'];
+  const step = (n) => page.locator('#q-title').filter({ hasText: TITLES[n - 1] }).waitFor({ timeout: 5000 });
+  const next = () => page.getByRole('button', { name: 'המשך', exact: true }).click();
+  const tile = (label) => page.locator('.q-tile', { hasText: label });
+  // The reminder answered the occasion; the questionnaire starts from the first question.
+  await step(1); await next(); await step(2); await next(); await step(3);
+  log((await tile('יום הולדת').getAttribute('aria-checked')) === 'true', 'reminder pre-fills the occasion');
 
   // closest matches
-  await skip(); await step(3); await skip(); await step(4);
-  await page.getByLabel('מוזיקה', { exact: true }).click();
-  await page.getByRole('button', { name: 'המשך', exact: true }).click();
-  await step(5); await skip(); await step(6);
-  await page.getByLabel('איסוף עצמי', { exact: true }).click();
-  await page.getByLabel('באר שבע', { exact: true }).click();
-  await page.locator('.wizard-count').filter({ hasText: 'סיכום הבחירות' }).waitFor({ timeout: 5000 });
-  log((await page.locator('.wizard-row', { hasText: 'סוג האירוע' }).innerText()).includes('יום הולדת'), 'reminder pre-fills the questionnaire');
-  await page.getByRole('button', { name: 'מצא לי מתנות מתאימות' }).click();
+  await next(); await step(4); await next(); await step(5);
+  await tile('מוסיקה').click();
+  await next();
+  await step(6); await next(); await step(7);
+  await tile('בקרבתי').click();
+  await page.getByLabel('באר שבע', { exact: true }).check({ force: true });
+  await page.getByRole('button', { name: 'למתנות מומלצות' }).click();
   await page.waitForURL(/#results/);
   await page.locator('main h1').waitFor();
   const heading = await page.locator('main h1').innerText();
@@ -137,7 +139,7 @@ const log = (ok, msg) => { if (!ok) fails++; console.log((ok ? 'PASS ' : 'FAIL '
   await page.getByLabel('תיאור קצר').fill('שש תערובות תה ירוק בקופסת פח.');
   await page.getByLabel('קטגוריה (קובעת את האיור)').selectOption('coffee');
   await page.locator('fieldset', { hasText: 'מתאים לאירועים' }).first().getByLabel('יום הולדת').check({ force: true });
-  await page.locator('fieldset', { hasText: 'תחומי עניין' }).first().getByLabel('אוכל ויין').check({ force: true });
+  await page.locator('fieldset', { hasText: 'תחומי עניין' }).first().getByLabel('בישול').check({ force: true });
   await page.getByLabel('שם החנות').fill('חנות התה');
   await page.getByLabel('קישור לעמוד המוצר').fill('https://example.com/tea');
   await shot('admin-form');

@@ -1,12 +1,25 @@
 import { useEffect, useId, useRef, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import type { Rating } from './api-types';
-import { formatPrice, type Gift } from './catalog';
+import { OCCASIONS, formatPrice, type Gift, type Occasion } from './catalog';
 import { goBack, href } from './storage';
 
 /** Assets exported from the Figma file live in public/figma. */
 export const asset = (name: string) => `${import.meta.env.BASE_URL}figma/${name}`;
 /** Illustrations drawn for the app (not from Figma) live in public/catalog. */
 export const illustration = (name: string) => `${import.meta.env.BASE_URL}catalog/${name}.svg`;
+/** Assets of the redesigned frames (logo, tile illustrations, star, heart) live in public/figma/v2. */
+export const art = (name: string) => `${import.meta.env.BASE_URL}figma/v2/${name}`;
+
+/** Occasion illustrations exported from the Figma home frame. The other occasions have none yet. */
+const OCCASION_ART: Partial<Record<Occasion, string>> = {
+  birthday: 'occasion-birthday.png',
+  anniversary: 'occasion-anniversary.png',
+  barMitzvah: 'occasion-barmitzvah.png',
+  brit: 'occasion-brit.png',
+  wedding: 'occasion-wedding.png',
+  holiday: 'occasion-holiday.png',
+};
+export const occasionArt = (occasion: Occasion) => (OCCASION_ART[occasion] ? art(OCCASION_ART[occasion]) : undefined);
 
 function MenuDrawer(props: { open: boolean; onClose: () => void; favoriteCount: number; signedIn: boolean; isAdmin: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -58,10 +71,10 @@ export function Header(props: {
     // The icon positions are fixed in the design (menu left, bell right), so this row is LTR.
     <header className="header" dir="ltr">
       <button type="button" className="icon-button" aria-label="תפריט" aria-haspopup="dialog" onClick={() => props.onMenu(true)}>
-        <img src={asset('menu.svg')} alt="" width={37} height={26} />
+        <img src={art('menu.svg')} alt="" width={37} height={27} />
       </button>
       <a className="logo" href={href()} aria-label="GiftFit, מעבר לדף הבית">
-        <img src={asset('logo.png')} alt="GiftFit" width={151} height={67} />
+        <img src={art('logo.svg')} alt="GiftFit" width={176.5} height={95} />
       </a>
       <a
         className="icon-button"
@@ -144,7 +157,7 @@ export function HeartButton({ gift, saved, onToggle, size = 'small' }: HeartProp
       onClick={() => onToggle(gift.id)}
     >
       {/* Keyed so the pop animation replays on every change. */}
-      <img key={String(saved)} src={asset(saved ? 'heart-filled.svg' : 'heart.svg')} alt="" />
+      <img key={String(saved)} src={art(saved ? 'heart-filled.svg' : 'heart.svg')} alt="" />
     </button>
   );
 }
@@ -177,36 +190,42 @@ export function RatingBadge({ rating }: { rating?: Rating }) {
   return (
     <span className="rating" dir="ltr" role="img" aria-label={`דירוג ${rating.average} מתוך 5, ${rating.count} ביקורות`}>
       {rating.average.toFixed(1)}
-      <img src={asset('star-light.svg')} alt="" width={17} height={24} />
+      <img src={art('star.svg')} alt="" width={23} height={22} />
     </span>
   );
 }
 
 interface GiftCardProps extends Omit<HeartProps, 'size'> {
+  /** tile: home row. large: results. compact: favorites and search grids. */
   variant: 'tile' | 'compact' | 'large';
-  footer?: ReactNode;
-  showPrice?: boolean;
   rating?: Rating;
 }
 
-/** Gift card used on home (tile), favorites and stores (compact) and results (large). */
-export function GiftCard({ gift, saved, onToggle, variant, footer, showPrice = true, rating }: GiftCardProps) {
+/** Gift card in the redesigned style: photo slot, name and price, heart, rating. */
+export function GiftCard({ gift, saved, onToggle, variant, rating }: GiftCardProps) {
+  const occasion = gift.occasions[0];
+  const picture = occasion ? occasionArt(occasion) : undefined;
   return (
     <article className={`gift-card gift-card-${variant}`}>
       <a className="gift-link" href={href('gift', gift.id)}>
         <GiftMedia gift={gift} />
-        <span className="info-strip">
+        <span className="gift-text">
           <span className="gift-name">{gift.name}</span>
-          {showPrice && <Price value={gift.price} />}
+          <Price value={gift.price} />
         </span>
       </a>
       <HeartButton gift={gift} saved={saved} onToggle={onToggle} size={variant === 'large' ? 'medium' : 'small'} />
+      {variant === 'tile' && occasion && (
+        <span className="mini-tile">
+          {picture && <img src={picture} alt="" />}
+          {OCCASIONS[occasion]}
+        </span>
+      )}
       {rating && (
         <span className="card-rating">
           <RatingBadge rating={rating} />
         </span>
       )}
-      {footer}
     </article>
   );
 }
@@ -299,7 +318,7 @@ export function Stars({ count }: { count: number }) {
   return (
     <span className="stars" dir="ltr" role="img" aria-label={`${count} מתוך 5 כוכבים`}>
       {[1, 2, 3, 4, 5].map((n) => (
-        <img key={n} src={asset(n <= 5 - count ? 'star-empty.svg' : 'star-filled.svg')} alt="" width={24} height={24} />
+        <img key={n} className={n <= 5 - count ? 'star-off' : undefined} src={art('star.svg')} alt="" width={23} height={22} />
       ))}
     </span>
   );

@@ -253,14 +253,21 @@ export function Reminders() {
   };
 
   const findGift = (reminder: Reminder) => {
-    app.search.setForm({ ...EMPTY_FORM, occasion: reminder.occasion, relation: reminder.relation });
+    // A reminder saved before the questionnaire changed may carry an occasion or relation that no longer exists.
+    app.search.setForm({
+      ...EMPTY_FORM,
+      occasion: reminder.occasion in OCCASIONS ? reminder.occasion : null,
+      relation: reminder.relation && reminder.relation in RELATIONS ? reminder.relation : null,
+    });
     navigate('search');
   };
+
+  const occasionName = (reminder: Reminder) => OCCASIONS[reminder.occasion] ?? 'אירוע';
 
   const item = (reminder: Reminder, days: number | null) => (
     <li key={reminder.id} className={`reminder${days !== null && days <= SOON_DAYS ? ' reminder-soon' : ''}`}>
       <p className="reminder-title">
-        {OCCASIONS[reminder.occasion]} של {reminder.name}
+        {occasionName(reminder)} של {reminder.name}
       </p>
       <p className="reminder-when">
         {days === null ? 'התאריך עבר' : daysLabel(days)} · {new Date(`${reminder.date}T00:00:00`).toLocaleDateString('he-IL', reminder.yearly ? { day: 'numeric', month: 'long' } : { day: 'numeric', month: 'long', year: 'numeric' })}
@@ -270,7 +277,7 @@ export function Reminders() {
         <button type="button" className="chip-button" onClick={() => findGift(reminder)}>
           למצוא מתנה
         </button>
-        <button type="button" className="text-link" onClick={() => remove(reminder.id)} aria-label={`מחיקת התזכורת: ${OCCASIONS[reminder.occasion]} של ${reminder.name}`}>
+        <button type="button" className="text-link" onClick={() => remove(reminder.id)} aria-label={`מחיקת התזכורת: ${occasionName(reminder)} של ${reminder.name}`}>
           מחיקה
         </button>
       </p>

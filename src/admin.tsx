@@ -5,15 +5,24 @@ import {
   CATEGORIES,
   INTERESTS,
   OCCASIONS,
+  RECIPIENTS,
   REGIONS,
   RELATIONS,
   type Category,
+  type Recipient,
+  type Relation,
   type Gift,
   type Store,
 } from './catalog';
 import { BackButton, Choices, Field, Price, PrimaryButton } from './components';
 import { api, errorText, useApp } from './state';
 import { href, navigate } from './storage';
+
+// "אחר" is an answer in the questionnaire, not a tag a product can carry.
+const { other: _anyone, ...TAG_RECIPIENTS } = RECIPIENTS;
+const { other: _anyRelation, ...TAG_RELATIONS } = RELATIONS;
+void _anyone;
+void _anyRelation;
 
 const today = () => new Date().toISOString().slice(0, 10);
 const newId = () => `gift-${Math.random().toString(36).slice(2, 8)}`;
@@ -28,6 +37,7 @@ const emptyGift = (): Gift => ({
   description: '',
   occasions: [],
   relations: [],
+  recipients: [],
   ages: [],
   interests: [],
   stores: [emptyStore()],
@@ -102,8 +112,9 @@ function GiftForm({ initial, isNew }: { initial: Gift; isNew: boolean }) {
 
       <Choices legend="מתאים לאירועים" showLegend multiple options={OCCASIONS} selected={gift.occasions} onPick={(key) => set({ occasions: toggle(gift.occasions, key) })} />
       <Choices legend="תחומי עניין" showLegend multiple options={INTERESTS} selected={gift.interests} onPick={(key) => set({ interests: toggle(gift.interests, key) })} />
-      <Choices legend="מתאים למי (קרבה)" showLegend multiple options={RELATIONS} selected={gift.relations} onPick={(key) => set({ relations: toggle(gift.relations, key) })} />
-      <Choices legend="גילים" showLegend multiple options={AGE_GROUPS} selected={gift.ages} onPick={(key) => set({ ages: toggle(gift.ages, key) })} />
+      <Choices legend="למי מיועדת (בלי בחירה: לכולם)" showLegend multiple options={TAG_RECIPIENTS as Record<Recipient, string>} selected={gift.recipients} onPick={(key) => set({ recipients: toggle(gift.recipients, key) })} />
+      <Choices legend="קרבה למקבל" showLegend multiple options={TAG_RELATIONS as Record<Relation, string>} selected={gift.relations} onPick={(key) => set({ relations: toggle(gift.relations, key) })} />
+      <Choices legend="גילים (בלי בחירה: כל גיל)" showLegend multiple options={AGE_GROUPS} selected={gift.ages} onPick={(key) => set({ ages: toggle(gift.ages, key) })} />
 
       {gift.stores.map((store, index) => (
         <fieldset key={index} className="store-fields">

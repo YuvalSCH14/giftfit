@@ -1,65 +1,79 @@
 // Gift model and recommendation logic, shared by the app and the API.
 
-export type Occasion = 'birthday' | 'anniversary' | 'barMitzvah' | 'brit' | 'birth' | 'housewarming';
-export type Relation = 'friendF' | 'friendM' | 'partner' | 'parent' | 'sibling' | 'colleague' | 'child';
-export type AgeGroup = 'kids' | 'teens' | 'young' | 'adults' | 'seniors';
-export type Interest =
-  | 'care'
-  | 'cooking'
-  | 'food'
-  | 'sport'
-  | 'reading'
-  | 'tech'
-  | 'music'
-  | 'home'
-  | 'travel'
-  | 'games'
-  | 'fashion';
+/** Who the gift is for. */
+export type Recipient = 'man' | 'woman' | 'boy' | 'girl' | 'other';
+export type Occasion = 'birthday' | 'anniversary' | 'barMitzvah' | 'brit' | 'wedding' | 'holiday' | 'army' | 'promotion';
+export type Relation = 'friend' | 'partner' | 'colleague' | 'family' | 'classmate' | 'other';
+export type AgeGroup = 'baby' | 'toddler' | 'kids' | 'teens' | 'young' | 'adults' | 'midlife' | 'seniors';
+export type Interest = 'tech' | 'sport' | 'care' | 'music' | 'design' | 'travel' | 'books' | 'cooking';
 export type Region = 'telAviv' | 'jerusalem' | 'haifa' | 'beerSheva' | 'sharon';
 export type Fulfilment = 'pickup' | 'delivery';
+export type BudgetId = 'u100' | 'b100' | 'b150' | 'b200' | 'b250' | 'b300' | 'b400' | 'o500';
+
+// Labels and order follow the questionnaire frames in the Figma file.
+export const RECIPIENTS: Record<Recipient, string> = {
+  man: 'גבר',
+  woman: 'אשה',
+  boy: 'ילד',
+  girl: 'ילדה',
+  other: 'אחר',
+};
+
+export const RELATIONS: Record<Relation, string> = {
+  friend: 'חבר/ה',
+  partner: 'בן/בת זוג',
+  colleague: 'עמית לעבודה',
+  family: 'בן/בת משפחה',
+  classmate: 'חבר ללימודים',
+  other: 'אחר',
+};
 
 export const OCCASIONS: Record<Occasion, string> = {
   birthday: 'יום הולדת',
   anniversary: 'יום נישואין',
   barMitzvah: 'בר/בת מצווה',
   brit: 'ברית/בריתה',
-  birth: 'הולדת בן/בת',
-  housewarming: 'חנוכת בית',
-};
-
-export const RELATIONS: Record<Relation, string> = {
-  friendF: 'חברה',
-  friendM: 'חבר',
-  partner: 'בן/בת זוג',
-  parent: 'הורה',
-  sibling: 'אח/אחות',
-  colleague: 'עמית/ה לעבודה',
-  child: 'ילד/ה',
+  wedding: 'חתונה',
+  holiday: 'חג',
+  army: 'גיוס לצבא',
+  promotion: 'קידום בעבודה',
 };
 
 // Number ranges are wrapped in left-to-right isolates so they do not flip inside Hebrew text.
 const ltr = (range: string) => `\u2066${range}\u2069`;
 
 export const AGE_GROUPS: Record<AgeGroup, string> = {
-  kids: 'עד 12',
-  teens: ltr('13–17'),
-  young: ltr('18–30'),
-  adults: ltr('31–50'),
-  seniors: '51 ומעלה',
+  baby: 'לידה-שנה',
+  toddler: ltr('2-6'),
+  kids: ltr('7-12'),
+  teens: ltr('13-18'),
+  young: ltr('19-30'),
+  adults: ltr('31-45'),
+  midlife: ltr('46-60'),
+  seniors: 'מעל 61',
 };
 
 export const INTERESTS: Record<Interest, string> = {
-  care: 'טיפוח',
-  cooking: 'בישול',
-  food: 'אוכל ויין',
-  sport: 'ספורט',
-  reading: 'קריאה',
   tech: 'טכנולוגיה',
-  music: 'מוזיקה',
-  home: 'בית ועיצוב',
+  sport: 'ספורט',
+  care: 'טיפוח',
+  music: 'מוסיקה',
+  design: 'עיצוב',
   travel: 'טיולים',
-  games: 'משחקים',
-  fashion: 'אופנה ותכשיטים',
+  books: 'ספרים',
+  cooking: 'בישול',
+};
+
+/** Budget ranges offered in the questionnaire, in shekels. A missing bound is open-ended. */
+export const BUDGETS: Record<BudgetId, { label: string; min: number | null; max: number | null }> = {
+  u100: { label: 'עד 100 ש״ח', min: null, max: 100 },
+  b100: { label: `${ltr('100-150')} ש״ח`, min: 100, max: 150 },
+  b150: { label: `${ltr('150-200')} ש״ח`, min: 150, max: 200 },
+  b200: { label: `${ltr('200-250')} ש״ח`, min: 200, max: 250 },
+  b250: { label: `${ltr('250-300')} ש״ח`, min: 250, max: 300 },
+  b300: { label: `${ltr('300-400')} ש״ח`, min: 300, max: 400 },
+  b400: { label: `${ltr('400-500')} ש״ח`, min: 400, max: 500 },
+  o500: { label: 'מעל 500 ש״ח', min: 500, max: null },
 };
 
 export const REGIONS: Record<Region, string> = {
@@ -121,6 +135,9 @@ export interface Gift {
   description: string;
   occasions: Occasion[];
   relations: Relation[];
+  /** Who it suits. Empty means anyone. */
+  recipients: Recipient[];
+  /** Recipient ages it suits. Empty means any age. */
   ages: AgeGroup[];
   interests: Interest[];
   stores: Store[];
@@ -129,12 +146,11 @@ export interface Gift {
 }
 
 export interface Search {
+  recipient: Recipient | null;
   occasion: Occasion | null;
   relation: Relation | null;
   age: AgeGroup | null;
   interests: Interest[];
-  /** "לא בטוחה": the user does not know the recipient's interests. */
-  unsureInterests: boolean;
   budgetMin: number | null;
   budgetMax: number | null;
   fulfilment: Fulfilment | null;
@@ -142,11 +158,11 @@ export interface Search {
 }
 
 export const EMPTY_SEARCH: Search = {
+  recipient: null,
   occasion: null,
   relation: null,
   age: null,
   interests: [],
-  unsureInterests: false,
   budgetMin: null,
   budgetMax: null,
   fulfilment: null,
@@ -191,21 +207,25 @@ function available(gift: Gift, search: Search): boolean {
 }
 
 export function formatPrice(price: number): string {
-  return `${price} ₪`;
+  return `${price} ש״ח`;
 }
 
 /**
- * Ranks catalog gifts for a search. Budget, pickup/delivery, age and occasion are hard filters,
- * and so are the interests when the user picked any. Relation and age add to the score.
+ * Ranks catalog gifts for a search. Budget, pickup/delivery, recipient, age and occasion are hard
+ * filters, and so are the interests when the user picked any. Relation, age and recipient add to
+ * the score.
  */
 export function recommend(search: Search, catalog: Gift[]): Recommendation[] {
   if (validateSearch(search)) return [];
-  const interests = search.unsureInterests ? [] : search.interests;
+  const { interests } = search;
 
   const ranked: Recommendation[] = [];
   for (const gift of catalog) {
     if (!withinBudget(gift, search) || !available(gift, search)) continue;
 
+    // A gift made for someone else is never suggested (a women's perfume for a boy).
+    const fits = search.recipient !== null && search.recipient !== 'other' && gift.recipients.includes(search.recipient);
+    if (search.recipient && search.recipient !== 'other' && gift.recipients.length > 0 && !fits) continue;
     // A gift tagged with ages is never suggested for a different age (wine for a child, a toy for a parent).
     if (search.age && gift.ages.length > 0 && !gift.ages.includes(search.age)) continue;
     const matchedInterests = interests.filter((interest) => gift.interests.includes(interest));
@@ -222,13 +242,17 @@ export function recommend(search: Search, catalog: Gift[]): Recommendation[] {
       score += 3;
       reasons.push(`מתאים ל${OCCASIONS[search.occasion]}`);
     }
-    if (search.relation && gift.relations.includes(search.relation)) {
+    if (search.relation && search.relation !== 'other' && gift.relations.includes(search.relation)) {
       score += 2;
       reasons.push(`מתנה מקובלת ל${RELATIONS[search.relation]}`);
     }
+    if (fits && search.recipient) {
+      score += 1;
+      reasons.push(`מתאים ל${RECIPIENTS[search.recipient]}`);
+    }
     if (search.age && gift.ages.includes(search.age)) {
       score += 1;
-      reasons.push(`מתאים לגיל ${AGE_GROUPS[search.age]}`);
+      reasons.push(search.age === 'baby' ? 'מתאים לתינוק עד גיל שנה' : `מתאים לגיל ${AGE_GROUPS[search.age]}`);
     }
     if (search.budgetMin !== null || search.budgetMax !== null) {
       reasons.push(`המחיר, ${formatPrice(gift.price)}, בתוך התקציב שהגדרת`);
@@ -309,7 +333,7 @@ export function complementary(gift: Gift, catalog: Gift[], limit = 2): Gift[] {
 export function searchTitle(search: Search | null): string {
   if (!search) return 'מתנות מומלצות';
   const occasion = search.occasion ? `ל${OCCASIONS[search.occasion]}` : '';
-  const label = search.relation ? RELATIONS[search.relation] : '';
+  const label = search.relation && search.relation !== 'other' ? RELATIONS[search.relation] : '';
   const relation = label ? (occasion ? `של ${label}` : `ל${label}`) : '';
   return ['מתנות מתאימות', occasion, relation].filter(Boolean).join(' ');
 }
@@ -388,7 +412,6 @@ export function parseGift(input: unknown): { gift: Gift } | { error: string } {
   const occasions = listOf(OCCASIONS, raw.occasions);
   if (occasions.length === 0) return { error: 'צריך לבחור לפחות אירוע אחד.' };
   const interests = listOf(INTERESTS, raw.interests);
-  if (interests.length === 0) return { error: 'צריך לבחור לפחות תחום עניין אחד.' };
 
   const stores: Store[] = [];
   for (const entry of Array.isArray(raw.stores) ? raw.stores.slice(0, 8) : []) {
@@ -415,7 +438,8 @@ export function parseGift(input: unknown): { gift: Gift } | { error: string } {
       imageUrl: httpsUrl(raw.imageUrl),
       description: text(raw.description, 200),
       occasions,
-      relations: listOf(RELATIONS, raw.relations),
+      relations: listOf(RELATIONS, raw.relations).filter((relation) => relation !== 'other'),
+      recipients: listOf(RECIPIENTS, raw.recipients).filter((recipient) => recipient !== 'other'),
       ages: listOf(AGE_GROUPS, raw.ages),
       interests,
       stores,

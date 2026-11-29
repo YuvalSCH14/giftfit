@@ -1,234 +1,221 @@
-/* Step-by-step questionnaire. Colors and shapes follow the questionnaire frame in Figma:
-   fully rounded fields with a 2px #060000 border on the --field fill, and the dark primary button. */
+/* Questionnaire: one question per screen, answered by tapping a tile.
+   Figma frames: title ~38px bold, a two-line hint, 175×122 tiles in two columns, the 341×62 action. */
+.screen-search {
+  padding-inline: 20px;
+}
 
-.wizard {
+.q-top {
   display: flex;
-  flex-direction: column;
   align-items: center;
+  justify-content: space-between;
   width: 100%;
-  max-width: 342px;
+  margin: -8px 0 -10px;
 }
 
-.wizard h1 {
-  margin-top: 28px;
+.q-top .back {
+  margin: 0;
 }
 
-/* Later steps have no media block above them, only the back button. */
-.wizard-back + h1 {
-  margin-top: 10px;
-}
-
-/* Progress: one dot per question, in the dot style of the media block. */
-.wizard-progress {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  margin: 14px 0 18px;
-}
-
-.wizard-dots {
-  display: flex;
-  gap: 10px;
-  padding: 3px;
-}
-
-.wizard-dots span {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #000;
-  opacity: 0.22;
-  transition: opacity 0.2s;
-}
-
-.wizard-dots .done {
-  opacity: 1;
-}
-
-.wizard-dots .current {
-  opacity: 1;
-  box-shadow:
-    0 0 0 2px #fff,
-    0 0 0 3.5px #000;
-}
-
-.wizard-count {
-  font-size: 14px;
+.q-count {
+  font-size: 15px;
   font-weight: 500;
   color: #4a4a4a;
 }
 
-.wizard-step {
+.q-form {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   width: 100%;
-  animation: wizard-in 0.2s ease-out both;
 }
 
-@keyframes wizard-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-}
-
-/* One question: the open form of a questionnaire row. */
-.wizard-card {
-  width: 100%;
-  padding: 12px 16px 16px;
-  border: 2px solid var(--field-border);
-  border-radius: 22px;
-  background: var(--field);
-}
-
-.wizard-card h2 {
-  margin: 0 6px 10px;
-  font-size: 20px;
-  font-weight: 500;
-  letter-spacing: -0.3px;
-  line-height: 1.3;
-  text-align: start;
-}
-
-/* Headings receive focus from script so the new question is announced; they are not controls. */
-.wizard-card h2:focus,
-.wizard-review-title:focus {
+.q-form h1 {
+  margin-top: 6px;
+  font-size: 38px;
+  line-height: 1.25;
   outline: none;
 }
 
-.wizard-hint {
-  margin: -6px 6px 10px;
+.q-hint {
+  max-width: 363px;
+  min-height: 58px;
+  margin-top: 2px;
+  font-size: 22px;
+  line-height: 1.3;
+  text-align: center;
+  text-wrap: balance;
 }
 
-/* Review: the six rows of the Figma frame, each opening its question. */
-.wizard-review-title {
-  margin-bottom: 14px;
-  font-size: 16px;
-  font-weight: 500;
-  letter-spacing: 0;
-  color: #4a4a4a;
+/* Two columns of tiles. The frames fix where each answer sits, so the grid is LTR. */
+.q-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 175px));
+  justify-content: center;
+  gap: 24px 19px;
+  width: 100%;
+  margin-top: 26px;
 }
 
-.wizard-review {
+.q-grid-tight {
+  gap: 16px 19px;
+}
+
+/* Ages and budgets run down the left column first, then the right one. */
+.q-grid-columns {
+  grid-template-rows: repeat(4, auto);
+  grid-auto-flow: column;
+}
+
+/* Five answers: the last tile sits alone, centred under the two rows. */
+.q-grid-odd > :last-child {
+  grid-column: 1 / -1;
+  justify-self: center;
+  width: 175px;
+}
+
+.q-grid-single {
+  grid-template-columns: minmax(0, 175px);
+  gap: 31px;
+}
+
+.q-tile {
+  min-height: 122px;
+  padding: 8px 6px 12px;
+  font-size: 22px;
+  cursor: pointer;
+}
+
+.q-tile img {
+  width: 100px;
+  height: 78px;
+}
+
+/* Tiles without a picture: the label is centred and larger (ages and budgets are ~32px in the frames). */
+.q-tile-text {
+  justify-content: center;
+  padding-block: 8px;
+}
+
+.q-age .q-tile,
+.q-budget .q-tile {
+  min-height: 122px;
+  font-size: 30px;
+  font-weight: 700;
+}
+
+.q-budget .q-tile {
+  font-size: 26px;
+}
+
+.q-purchase .q-tile {
+  font-size: 26px;
+}
+
+/* The chosen answer: sage, with a heavier outline and a tick. */
+.q-tile[aria-checked='true'] {
+  border-width: 3px;
+  background: var(--sage-light);
+  box-shadow: 0 0 0 3px var(--primary);
+}
+
+.q-region {
+  width: 100%;
+  max-width: 369px;
+  margin-top: 20px;
+}
+
+.q-region .choices-legend {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.q-form .sticky-cta {
+  margin-top: 14px;
+}
+
+/* Summary when editing a finished search: one row per answer. */
+.q-review {
   display: flex;
   flex-direction: column;
   gap: 12px;
   width: 100%;
+  max-width: 369px;
+  margin-top: 18px;
 }
 
-.wizard-row {
+.q-review-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 12px;
   width: 100%;
-  min-height: 44px;
-  padding: 4px 22px 4px 18px;
-  border: 2px solid var(--field-border);
-  border-radius: 50px;
-  background: var(--field);
-  font-size: 20px;
-  font-weight: 500;
-  letter-spacing: -0.3px;
+  min-height: 56px;
+  padding: 8px 20px;
+  border: 2px solid var(--outline);
+  border-radius: 28px;
+  background: var(--blush);
+  font-size: 18px;
   text-align: start;
 }
 
-.wizard-row:active {
-  transform: scale(0.985);
+.q-review-label {
+  font-weight: 700;
 }
 
-.wizard-row-label {
-  flex: none;
-}
-
-.wizard-row-value {
-  flex: 1;
+.q-review-value {
   min-width: 0;
-  overflow: hidden;
-  font-size: 15px;
-  font-weight: 400;
   text-align: end;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.wizard-row-empty {
-  color: #4a4a4a;
+.q-review-none {
+  color: #5a5a5a;
 }
 
-.wizard-row img {
-  flex: none;
-}
-
-/* The step's action stays reachable, above the bottom bar while the bar is showing. */
-.wizard-actions {
-  position: sticky;
-  z-index: 5;
-  bottom: var(--nav-clearance);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 100%;
-  margin-top: 6px;
-  padding: 14px 0 calc(12px + env(safe-area-inset-bottom));
-  background: linear-gradient(rgba(255, 255, 255, 0), #fff 30%);
-}
-
-.wizard-actions .primary-button-quiet {
-  margin-top: 0 !important;
-}
-
-/* Short phones: a lower media block keeps the first question and its action in view. */
+/* Short phones: smaller tiles so the action stays in view. */
 @media (max-height: 760px) {
-  .screen-search .gallery {
-    margin-top: 2px;
+  .q-form h1 {
+    font-size: 30px;
   }
 
-  .screen-search .gallery-track {
-    height: 84px;
+  .q-hint {
+    min-height: 0;
+    font-size: 18px;
   }
 
-  .screen-search .gallery-slide {
-    padding-bottom: 24px;
+  .q-grid {
+    gap: 10px 14px;
+    margin-top: 14px;
   }
 
-  .screen-search .gallery-slide img {
-    width: 44px;
-    height: 44px;
+  .q-tile,
+  .q-age .q-tile,
+  .q-budget .q-tile {
+    min-height: 84px;
+    padding-block: 4px 8px;
+    border-radius: 24px;
   }
 
-  .screen-search .gallery-caption {
-    inset: auto 0 6px;
-    font-size: 14px;
+  .q-tile img {
+    width: 64px;
+    height: 46px;
   }
 
-  /* The slide dots give way to the question dots right below. */
-  .screen-search .gallery-dots {
-    display: none;
+  .q-age .q-tile {
+    font-size: 24px;
   }
 
-  .wizard h1 {
-    margin-top: 8px;
-  }
-
-  .wizard-progress {
-    gap: 4px;
-    margin: 6px 0 10px;
-  }
-
-  .wizard-card {
-    padding: 10px 14px 14px;
-  }
-
-  .wizard-card h2 {
-    margin-bottom: 8px;
+  .q-budget .q-tile,
+  .q-purchase .q-tile {
+    font-size: 21px;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .wizard-step {
-    animation: none;
-  }
+.q-region .choices {
+  justify-content: center;
+}
 
-  .wizard-dots span {
-    transition: none;
-  }
+.q-region .choices-legend {
+  width: 100%;
+  margin-bottom: 10px;
+  text-align: center;
 }

@@ -206,9 +206,9 @@ describe('reminders', () => {
     await browser.post('/auth/register', dana);
     expect(code(await browser.post('/reminders', { name: 'אמא', occasion: 'birthday', date: '2027-02-30' }))).toBe('bad_date');
     expect(code(await browser.post('/reminders', { name: '', occasion: 'birthday', date: '2027-03-01' }))).toBe('bad_name');
-    const saved = await browser.post('/reminders', { name: 'אמא', occasion: 'birthday', relation: 'parent', date: '2027-03-01' });
+    const saved = await browser.post('/reminders', { name: 'אמא', occasion: 'birthday', relation: 'family', date: '2027-03-01' });
     const [reminder] = (saved.body as { reminders: { id: string; yearly: boolean; relation: string }[] }).reminders;
-    expect(reminder).toMatchObject({ yearly: true, relation: 'parent' });
+    expect(reminder).toMatchObject({ yearly: true, relation: 'family' });
     expect((await browser.boot()).reminders).toHaveLength(1);
     await browser.post('/reminders/delete', { id: reminder.id });
     expect((await browser.boot()).reminders).toEqual([]);
@@ -253,6 +253,20 @@ describe('catalog management', () => {
     expect((await user.boot()).catalog).toHaveLength(11);
     await boss.post('/admin/reset');
     expect((await user.boot()).catalog).toHaveLength(12);
+  });
+
+  it('upgrades a catalog saved with the earlier tags', async () => {
+    const { recipients: _dropped, ...builtIn } = DEMO_CATALOG[0];
+    const { recipients: _alsoDropped, ...own } = { ...gift, occasions: ['birth', 'housewarming'] as string[] };
+    void _dropped;
+    void _alsoDropped;
+    const stale = { ...builtIn, occasions: ['housewarming'], price: 1 };
+    await store.cmd('SET', 'catalog', JSON.stringify([stale, own, { ...own, id: 'retired-only', occasions: ['graduation'] }, 'junk']));
+    const { catalog } = await client(store).boot();
+    expect(catalog).toHaveLength(2);
+    // A built-in gift takes its current version; a manager's own product keeps its details under the new names.
+    expect(catalog[0]).toEqual(DEMO_CATALOG[0]);
+    expect(catalog[1]).toMatchObject({ id: 'new-gift', occasions: ['brit', 'holiday'], recipients: [] });
   });
 
   it('lets a manager remove someone else\'s review', async () => {

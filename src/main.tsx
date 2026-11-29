@@ -1,11 +1,10 @@
 import { StrictMode, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import '@fontsource/inter/latin-400.css';
+import '@fontsource/heebo/400.css';
+import '@fontsource/heebo/500.css';
+import '@fontsource/heebo/600.css';
+import '@fontsource/heebo/700.css';
 import '@fontsource/inter/latin-500.css';
-import '@fontsource/inter/latin-700.css';
-import '@fontsource/heebo/hebrew-400.css';
-import '@fontsource/heebo/hebrew-500.css';
-import '@fontsource/heebo/hebrew-700.css';
 import './style.css';
 import { Profile, Reminders } from './account';
 import { Admin } from './admin';
@@ -13,9 +12,9 @@ import { closestMatches, recommend, type Relaxed } from './catalog';
 import { BottomNav, Header, type NavTarget } from './components';
 import { Questionnaire } from './questionnaire';
 import { SOON_DAYS, upcoming } from './reminders';
-import { Details, FavoritesScreen, Find, Home, NotFound, Results, Stores } from './screens';
+import { Details, FavoritesScreen, Find, Home, NotFound, Results, Stores, Welcome } from './screens';
 import { AppProvider, useApp } from './state';
-import { navigate, toSearch, useRoute } from './storage';
+import { navigate, toSearch, useOnboarded, useRoute } from './storage';
 
 /** Which bottom-bar tab each screen belongs to. */
 const NAV_TABS: Record<string, NavTarget | undefined> = {
@@ -33,6 +32,7 @@ function App() {
   const route = useRoute();
   const app = useApp();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [onboarded, finishOnboarding] = useOnboarded();
   const [query, setQuery] = useState('');
   const [expandedFor, setExpandedFor] = useState<string | null>(null);
 
@@ -56,7 +56,8 @@ function App() {
   }, [page, search]);
 
   let screen: ReactNode;
-  if (!page) screen = <Home query={query} onQuery={setQuery} />;
+  // A first visit to the home screen starts with the three welcome screens.
+  if (!page) screen = onboarded ? <Home query={query} onQuery={setQuery} /> : <Welcome onDone={finishOnboarding} />;
   else if (page === 'search') screen = <Questionnaire />;
   else if (page === 'results') {
     screen = search && (

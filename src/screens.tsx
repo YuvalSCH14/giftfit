@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import type { Review } from './api-types';
 import {
   OCCASIONS,
   REGIONS,
   RELAXED_LABELS,
-  complementary,
   searchCatalog,
   searchTitle,
   storesFor,
@@ -14,39 +13,21 @@ import {
   type Relaxed,
   type Search,
 } from './catalog';
-import {
-  BackButton,
-  GiftCard,
-  GiftMedia,
-  HeartButton,
-  Price,
-  PrimaryButton,
-  RatingBadge,
-  SearchBar,
-  Stars,
-  asset,
-  illustration,
-} from './components';
+import { BackButton, GiftCard, GiftMedia, HeartButton, Price, PrimaryButton, RatingBadge, SearchBar, Stars, art, illustration, occasionArt } from './components';
 import { varied } from './questionnaire';
 import { api, errorText, useApp } from './state';
-import { href, navigate } from './storage';
+import { EMPTY_FORM, href, navigate } from './storage';
 
-const HOME_OCCASIONS: Occasion[] = ['birthday', 'anniversary', 'barMitzvah', 'brit'];
-const INITIAL_RESULTS = 2;
+// The six occasions of the home frame, in its left-to-right, top-to-bottom order.
+const HOME_OCCASIONS: Occasion[] = ['birthday', 'anniversary', 'wedding', 'barMitzvah', 'brit', 'holiday'];
+const INITIAL_RESULTS = 4;
 const HOME_TILES = 6;
 
 const formatDate = (iso: string) => new Date(iso).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric', year: 'numeric' });
 
-function Card(props: { gift: Gift; variant: 'tile' | 'compact' | 'large'; footer?: ReactNode; showPrice?: boolean }) {
+function Card(props: { gift: Gift; variant: 'tile' | 'compact' | 'large' }) {
   const { favorites, ratings } = useApp();
-  return (
-    <GiftCard
-      {...props}
-      saved={favorites.has(props.gift.id)}
-      onToggle={favorites.toggle}
-      rating={ratings[props.gift.id]}
-    />
-  );
+  return <GiftCard {...props} saved={favorites.has(props.gift.id)} onToggle={favorites.toggle} rating={ratings[props.gift.id]} />;
 }
 
 export function Home(props: { query: string; onQuery: (query: string) => void }) {
@@ -63,21 +44,21 @@ export function Home(props: { query: string; onQuery: (query: string) => void })
 
       <section aria-labelledby="occasions-title">
         <h2 id="occasions-title">מתנות לפי אירועים</h2>
-        {/* Reference order, left to right: birthday, anniversary, bar/bat mitzvah, brit. */}
+        {/* Positions are fixed in the design, so the grid is LTR. */}
         <ul className="occasions" dir="ltr">
           {HOME_OCCASIONS.map((occasion) => (
             <li key={occasion}>
               <button
                 type="button"
+                className="tile"
                 onClick={() => {
-                  search.setForm({ ...search.form, occasion });
+                  // A shortcut starts a fresh search with the occasion already answered.
+                  search.setForm({ ...EMPTY_FORM, occasion });
                   navigate('search');
                 }}
               >
-                <span className="occasion-circle" aria-hidden="true">
-                  <img src={illustration(`occasion-${occasion}`)} alt="" width={46} height={46} />
-                </span>
-                <span dir="rtl">{OCCASIONS[occasion].replace('/', '/​')}</span>
+                <img src={occasionArt(occasion)} alt="" width={70} height={56} />
+                <span dir="rtl">{OCCASIONS[occasion]}</span>
               </button>
             </li>
           ))}
@@ -89,21 +70,63 @@ export function Home(props: { query: string; onQuery: (query: string) => void })
         <ul className="tile-row">
           {tiles.map((gift) => (
             <li key={gift.id}>
-              <Card
-                variant="tile"
-                gift={gift}
-                showPrice={false}
-                footer={
-                  <p className="tile-caption">
-                    <span>{OCCASIONS[gift.occasions[0]]}</span>
-                    <Price value={gift.price} />
-                  </p>
-                }
-              />
+              <Card variant="tile" gift={gift} />
             </li>
           ))}
         </ul>
       </section>
+    </main>
+  );
+}
+
+const WELCOME = [
+  { title: 'ברוכים הבאים לאפליקציית GIFTFIT', action: 'הבא' },
+  { title: 'עונים על כמה שאלות קצרות ומקבלים רעיונות למתנה המושלמת', action: 'הבא' },
+  { title: 'מצאתם מתנה שאהבתם? גלו איפה אפשר לקנות אותה', action: 'בואו נתחיל' },
+];
+
+/** The three welcome screens shown on a first visit. */
+export function Welcome({ onDone }: { onDone: () => void }) {
+  const { setFlowActive } = useApp();
+  const [step, setStep] = useState(0);
+  const screen = WELCOME[step];
+
+  // The bottom bar waits until the welcome is over.
+  useEffect(() => {
+    setFlowActive(true);
+    return () => setFlowActive(false);
+  }, [setFlowActive]);
+
+  return (
+    <main className="screen screen-welcome">
+      <h1 key={step}>{screen.title}</h1>
+      <div className="welcome-art" aria-hidden="true">
+        {step === 0 && <img src={art('onboarding-1.png')} alt="" width={359} height={359} />}
+        {step === 1 && (
+          <div className="welcome-collage">
+            {(['birthday', 'anniversary', 'wedding', 'barMitzvah', 'brit', 'holiday'] as Occasion[]).map((occasion) => (
+              <span key={occasion}>
+                <img src={occasionArt(occasion)} alt="" />
+              </span>
+            ))}
+          </div>
+        )}
+        {step === 2 && (
+          <div className="welcome-collage">
+            {['care', 'book', 'flowers', 'headphones', 'chocolate', 'backpack'].map((name) => (
+              <span key={name}>
+                <img src={illustration(name)} alt="" />
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="welcome-dots" aria-hidden="true">
+        {WELCOME.map((item, index) => (
+          <span key={item.title} className={index === step ? 'current' : undefined} />
+        ))}
+      </div>
+      <PrimaryButton onClick={() => (step < WELCOME.length - 1 ? setStep(step + 1) : onDone())}>{screen.action}</PrimaryButton>
     </main>
   );
 }
@@ -121,7 +144,7 @@ export function Results(props: {
     return (
       <main className="screen screen-results">
         <h1>לא מצאנו מתנות מתאימות</h1>
-        <p className="empty">אין בקטלוג מתנה בטווח התקציב הזה. נסו להרחיב את התקציב.</p>
+        <p className="empty">אין בקטלוג מתנה בטווח התקציב הזה. נסו לבחור טווח תקציב אחר.</p>
         <PrimaryButton onClick={() => navigate('search')}>עריכת החיפוש</PrimaryButton>
       </main>
     );
@@ -147,8 +170,6 @@ export function Results(props: {
         ))}
       </ul>
       {visible.length < results.length ? (
-        // In the page flow, under the cards: with the bottom bar always present, a second pinned
-        // button would cover the results.
         <PrimaryButton onClick={props.onExpand}>להמלצות נוספות</PrimaryButton>
       ) : (
         <p className="end-note" role="status">
@@ -167,7 +188,7 @@ function StarPicker({ value, onChange }: { value: number; onChange: (value: numb
       {[1, 2, 3, 4, 5].map((n) => (
         <label key={n}>
           <input type="radio" name={name} checked={value === n} onChange={() => onChange(n)} />
-          <img src={asset(n <= value ? 'star-filled.svg' : 'star-empty.svg')} alt="" width={30} height={30} />
+          <img className={n <= value ? undefined : 'star-off'} src={art('star.svg')} alt="" width={30} height={29} />
           <span className="visually-hidden">{n === 1 ? 'כוכב אחד' : `${n} כוכבים`}</span>
         </label>
       ))}
@@ -300,11 +321,11 @@ function Reviews({ gift }: { gift: Gift }) {
 }
 
 export function Details(props: { gift: Gift; search: Search | null; reasons: string[] }) {
-  const { favorites, toast } = useApp();
+  const { favorites, ratings, toast } = useApp();
   const { gift } = props;
 
   const share = async () => {
-    const data = { title: gift.name, text: `${gift.name}, ${gift.price} ₪. מצאתי ב־GiftFit`, url: window.location.href };
+    const data = { title: gift.name, text: `${gift.name}, ${gift.price} ש״ח. מצאתי ב־GiftFit`, url: window.location.href };
     try {
       if (navigator.share) {
         await navigator.share(data);
@@ -324,41 +345,46 @@ export function Details(props: { gift: Gift; search: Search | null; reasons: str
       <h1>{props.search ? searchTitle(props.search) : 'פרטי המתנה'}</h1>
       <article className="gift-card gift-card-detail">
         <GiftMedia gift={gift} />
-        <div className="info-strip">
-          <span className="gift-name">{gift.name}</span>
-          <Price value={gift.price} />
-        </div>
         <HeartButton gift={gift} saved={favorites.has(gift.id)} onToggle={favorites.toggle} size="large" />
+        {ratings[gift.id] && (
+          <span className="card-rating">
+            <RatingBadge rating={ratings[gift.id]} />
+          </span>
+        )}
       </article>
 
-      {/* Figma order: the purchase action sits directly under the card, clear of the bottom bar. */}
-      <PrimaryButton onClick={() => navigate('stores', gift.id)}>איפה ניתן לרכוש?</PrimaryButton>
-      <PrimaryButton quiet onClick={share}>
-        שיתוף המתנה
-      </PrimaryButton>
-
-      <section className="why" aria-labelledby="why-title">
-        <h2 id="why-title">למה זה מתאים?</h2>
+      <section className="gift-info" aria-labelledby="gift-name">
+        <h2 id="gift-name">{gift.name}</h2>
+        <p className="gift-price">
+          <Price value={gift.price} />
+        </p>
         {gift.description && <p>{gift.description}</p>}
         {props.reasons.length > 0 && (
-          <ul>
-            {props.reasons.map((reason) => (
-              <li key={reason}>{reason}</li>
-            ))}
-          </ul>
+          <>
+            <h3>למה זה מתאים?</h3>
+            <ul>
+              {props.reasons.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+          </>
         )}
         {gift.priceCheckedAt && <p className="sample-tag">המחיר נבדק בחנות ב־{formatDate(gift.priceCheckedAt)} ועשוי להשתנות.</p>}
       </section>
 
       <Reviews gift={gift} />
+
+      {/* Figma order: the purchase action closes the page, under the reviews. */}
+      <PrimaryButton onClick={() => navigate('stores', gift.id)}>איפה ניתן לרכוש?</PrimaryButton>
+      <PrimaryButton quiet onClick={share}>
+        שיתוף המתנה
+      </PrimaryButton>
     </main>
   );
 }
 
 export function Stores({ gift, search }: { gift: Gift; search: Search | null }) {
-  const { catalog } = useApp();
   const stores = storesFor(gift, search);
-  const others = complementary(gift, catalog);
   const count = stores.length === 1 ? 'נמצאה חנות אחת' : `נמצאו ${stores.length} חנויות`;
   return (
     <main className="screen screen-stores">
@@ -370,16 +396,12 @@ export function Stores({ gift, search }: { gift: Gift; search: Search | null }) 
       <ul className="store-list">
         {stores.map((store) => (
           <li key={store.name} className="store">
-            <span className="media">
-              <img src={asset('image-placeholder-wide.svg')} alt="" width={135} height={105} />
-            </span>
             <h2>{store.name}</h2>
             <p>
               {[store.delivery ? 'משלוח עד הבית' : '', store.regions.length ? `סניפים ב${store.regions.map((r) => REGIONS[r]).join(', ')}` : '']
                 .filter(Boolean)
                 .join(' · ')}
             </p>
-            {store.regions.length > 0 && <p className="sample-tag">לפני שמגיעים לסניף כדאי לוודא שהמוצר במלאי.</p>}
             {store.url ? (
               <a className="store-link" href={store.url} target="_blank" rel="noopener noreferrer">
                 מעבר לעמוד המוצר בחנות
@@ -390,22 +412,8 @@ export function Stores({ gift, search }: { gift: Gift; search: Search | null }) 
           </li>
         ))}
       </ul>
+      {stores.some((store) => store.regions.length > 0) && <p className="sample-tag">לפני שמגיעים לסניף כדאי לוודא שהמוצר במלאי.</p>}
       {gift.priceCheckedAt && <p className="sample-tag">המחיר נבדק ב־{formatDate(gift.priceCheckedAt)} ועשוי להשתנות.</p>}
-
-      {others.length > 0 && (
-        <section aria-labelledby="more-title">
-          <h2 id="more-title" className="section-title">
-            מוצרים משלימים
-          </h2>
-          <ul className="grid">
-            {others.map((other) => (
-              <li key={other.id}>
-                <Card variant="compact" gift={other} />
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
     </main>
   );
 }

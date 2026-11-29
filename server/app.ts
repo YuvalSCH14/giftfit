@@ -147,9 +147,25 @@ async function route(req: ApiRequest, maybeStore: Store | null, config: Config):
     if (count > max) fail(429, 'too_many', 'יותר מדי ניסיונות. נסו שוב בעוד כמה דקות.');
   };
 
+  /**
+   * A catalog saved before the questionnaire changed carries the earlier tags. Built-in gifts take
+   * their current version; a manager's own product keeps what still applies, with two occasions renamed.
+   */
+  const upgradeGift = (item: unknown): Gift[] => {
+    if (typeof item !== 'object' || item === null) return [];
+    const raw = item as Record<string, unknown>;
+    if (Array.isArray(raw.recipients)) return [item as Gift];
+    const current = config.seed.find((gift) => gift.id === raw.id);
+    if (current) return [current];
+    const renamed: Record<string, string> = { birth: 'brit', housewarming: 'holiday' };
+    const occasions = Array.isArray(raw.occasions) ? raw.occasions.map((occasion) => renamed[String(occasion)] ?? occasion) : [];
+    const parsed = parseGift({ ...raw, occasions });
+    return 'gift' in parsed ? [parsed.gift] : [];
+  };
+
   const loadCatalog = async (): Promise<{ catalog: Gift[]; custom: boolean }> => {
-    const saved = parseJson<Gift[] | null>(await store.cmd('GET', 'catalog'), null);
-    return Array.isArray(saved) ? { catalog: saved, custom: true } : { catalog: config.seed, custom: false };
+    const saved = parseJson<unknown[] | null>(await store.cmd('GET', 'catalog'), null);
+    return Array.isArray(saved) ? { catalog: saved.flatMap(upgradeGift), custom: true } : { catalog: config.seed, custom: false };
   };
 
   const sessionCookie = (token: string, maxAge: number) =>

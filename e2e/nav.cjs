@@ -8,6 +8,8 @@ const log = (ok, msg) => { if (!ok) fails++; console.log((ok ? 'PASS ' : 'FAIL '
   const browser = await chromium.launch();
   for (const [width, height] of [[430, 932], [375, 667]]) {
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
+    // These checks start past the first-visit welcome screens.
+    await ctx.addInitScript(() => localStorage.setItem('giftfit:onboarded', 'true'));
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
