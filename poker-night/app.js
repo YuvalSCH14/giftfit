@@ -989,12 +989,6 @@
       }
       return html + '<div class="sheet-actions"><button class="btn" data-act="edit-box">Change chip set</button><button class="btn primary" data-act="close-sheet">Done</button></div>';
     },
-    /* The owner switches scanning on for the games they host, with the code they were given. */
-    scancode: function () {
-      return '<h2>Switch on chip scanning</h2><p class="sheet-note">Type the scan code. After that, everyone in the games you host can count their chips with a photo.</p>' +
-        '<form class="add-row" data-form="scan-code"><input type="text" id="scanCode" maxlength="12" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="Scan code" aria-label="Scan code">' +
-        '<button class="btn primary" type="submit">Switch on</button></form>';
-    },
     /* Stacks the photo could not settle: the picture and the best reading, for a person to check. */
     scancheck: function (sheet) {
       var one = sheet.items.length === 1;
@@ -1297,16 +1291,16 @@
    * comes back fills in the same boxes a person would type into, so the player still looks
    * before saving.
    *
-   * It costs money per scan, so it is on only in games hosted by an account that has entered
-   * the scan code (five quick taps on the version label). */
-  var scan = null, scanOk = {}, verTaps = 0, verTapAt = 0;
+   * Everyone signed in can scan, in every game. The server only says no when it has no Claude
+   * API key, or an account has used up the day's scans. */
+  var scan = null, scanOk;
   function canScan(g) {
     if (!g || !prefs.signedIn) return false;
-    if (scanOk[g.id] === undefined) { // ask once per game; the button appears when the answer is yes
-      scanOk[g.id] = null;
-      remote('POST', 'photo/status', { gameId: g.id }).then(unwrap).then(function (d) { scanOk[g.id] = !!d.allowed; if (d.allowed) softRender(); }, function () { delete scanOk[g.id]; });
+    if (scanOk === undefined) { // ask the server once; the button appears when the answer is yes
+      scanOk = null;
+      remote('POST', 'photo/status', {}).then(unwrap).then(function (d) { scanOk = !!d.allowed; if (d.allowed) softRender(); }, function () { scanOk = undefined; });
     }
-    return scanOk[g.id] === true;
+    return scanOk === true;
   }
   function openScanner() {
     var g = game();
@@ -1488,7 +1482,7 @@
       if (ui.scanJob !== job) return;
       ui.scanJob = null;
       render();
-      toast(error && error.code === 'photo_locked' ? 'Scanning isn’t switched on for this game.' : error && (error.plain || error.status === 0 || error.code === 'too_many') ? error.message : 'Couldn’t count that photo. Type the numbers in instead.');
+      toast(error && (error.plain || error.status === 0 || error.code === 'too_many') ? error.message : 'Couldn’t count that photo. Type the numbers in instead.');
     });
   }
   function startCount(g, pid) {
@@ -1719,16 +1713,6 @@
     'dismiss-tip': function () { prefs.tipDismissed = true; savePrefs(); render(); },
     /* Tapping the version asks the server whether there is a newer one, and switches to it. */
     'check-update': function () {
-      // Five quick taps: the owner's way in to switching chip scanning on, with their code.
-      var now = Date.now();
-      verTaps = now - verTapAt < 1200 ? verTaps + 1 : 1;
-      verTapAt = now;
-      if (verTaps >= 5) {
-        verTaps = 0;
-        if (!prefs.signedIn) return toast('Sign in first, then switch on chip scanning');
-        return openSheet({ type: 'scancode' });
-      }
-      if (verTaps > 1) return; // still tapping
       if (!('serviceWorker' in navigator)) return toast('Version ' + VERSION);
       toast('Checking for an update…');
       navigator.serviceWorker.getRegistration().then(function (reg) {
@@ -1948,16 +1932,6 @@
       if (!name) return input.focus();
       input.blur();
       act({ type: 'add', guest: name }).then(render);
-    },
-    'scan-code': function () {
-      var input = $('#scanCode'), code = input.value.trim();
-      if (!code) return input.focus();
-      input.blur();
-      remote('POST', 'photo/unlock', { code: code }).then(unwrap).then(function () {
-        scanOk = {};
-        closeSheet();
-        toast('Chip scanning is on for the games you host');
-      }, function (error) { toast(error.message); });
     },
     'rename-game': function () {
       var input = $('#gameName');

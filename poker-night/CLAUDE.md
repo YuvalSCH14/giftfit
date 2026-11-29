@@ -57,11 +57,11 @@ if it shows up, add a second photo back rather than trusting one look.
 The owner's rule for this feature: what matters is how long the player is busy (a few seconds),
 not what happens behind it. A wrong count that claims to be sure is the one unacceptable outcome.
 
-Who can use it: it costs roughly 25 to 30 cents of API credit per scan (v17 was about 30; v18
-makes one find call fewer and the same number of counts), so it is on only in games hosted by an
-account that entered the scan code (`PHOTO_AI_CODE` in Vercel; five quick taps on
-the version label open the box to type it), for everyone signed in and playing in that game.
-Daily caps apply. It needs an account and signal; it does not work in single-phone mode.
+Who can use it (v19, owner's request 29 Nov 2026): everyone signed in, in every game. There is
+no scan code any more. It costs roughly 25 to 30 cents of API credit per scan; the only limits
+are the daily caps in `api/photo.js` (500 Claude calls per account, 3,000 for everyone together;
+a scan is about 2 + 3 per stack). It needs an account and signal; it does not work in
+single-phone mode.
 
 Measured with v17 (the owner's six sample pictures, with nudged copies standing in for the three
 photos): the five countable ones came out right, 24 of 24 stacks, fully automatic. The one-photo

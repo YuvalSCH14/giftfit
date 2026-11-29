@@ -150,7 +150,7 @@ async function route(req, store) {
   const userId = token ? await store.cmd('GET', session(sha256(token))) : null;
   if (!userId) fail(401, 'signed_out', 'Sign in to carry on.');
   if (req.method === 'POST' && req.path.indexOf('photo/') === 0) {
-    const photo = { 'photo/find': Photo.find, 'photo/count': Photo.count, 'photo/unlock': Photo.unlock, 'photo/status': Photo.status }[req.path];
+    const photo = { 'photo/find': Photo.find, 'photo/count': Photo.count, 'photo/status': Photo.status }[req.path];
     if (photo) return photo({ store, userId, body, env: process.env, fail, limit });
   }
   const core = Core.createCore({ store, rid });

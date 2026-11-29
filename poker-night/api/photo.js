@@ -1,18 +1,14 @@
 /* Poker Night — counting chips from photos with Claude.
  *
- * The phone takes a few photos of chip stacks from the side. For each photo it asks here where
- * the stacks are (find), cuts each stack out and enlarges it, and asks here how many chips of
- * each colour that one stack holds (count). Counting one enlarged stack at a time is what makes
+ * The phone takes one photo of chip stacks from the side. It asks here where the stacks are
+ * (find, twice), cuts each stack out three ways and enlarges it, and asks here how many chips of
+ * each colour that one cut-out holds (count). Counting one enlarged stack at a time is what makes
  * it accurate; a whole photo in one go was right two times in three. Photos are not stored.
  *
- * Who may use it. It costs money per photo, so it is not open to everyone:
- *   - an account that has entered the scan code (PHOTO_AI_CODE), and
- *   - anyone playing in a game hosted by such an account, for that game.
- * Accounts named in PHOTO_AI_USERS are also let in (used for testing). Daily caps apply on top.
- * Needs ANTHROPIC_API_KEY.
+ * Who may use it: anyone signed in, in any game. It costs money per photo, so daily caps apply,
+ * per account and for everyone together. Needs ANTHROPIC_API_KEY.
  */
 'use strict';
-const crypto = require('node:crypto');
 
 const MODEL = 'claude-opus-5-5';
 const PER_USER = 500;   // requests a day, one account
@@ -93,30 +89,6 @@ function claude() {
   return client;
 }
 
-const okKey = (userId) => 'pn:photo:ok:' + userId;
-const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
-
-/* May this account use the photo count, in this game? */
-async function allowed(ctx, gameId) {
-  const { store, userId, env } = ctx;
-  if (await store.cmd('GET', okKey(userId))) return true;
-  const names = String(env.PHOTO_AI_USERS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
-  if (names.length) {
-    let me = null;
-    try { me = JSON.parse(await store.cmd('GET', 'pn:user:' + userId)); } catch (e) { me = null; }
-    if (me && names.indexOf(String(me.username || '').toLowerCase()) >= 0) return true;
-  }
-  const id = String(gameId || '').replace(/[^a-z0-9]/g, '').slice(0, 40);
-  if (!id) return false;
-  const hash = await store.cmd('HGETALL', 'pn:game:' + id);
-  const fields = {};
-  if (Array.isArray(hash)) for (let i = 0; i + 1 < hash.length; i += 2) fields[hash[i]] = hash[i + 1]; else if (hash && typeof hash === 'object') Object.assign(fields, hash);
-  let meta = null;
-  try { meta = JSON.parse(fields.meta); } catch (e) { meta = null; }
-  if (!meta || !meta.hostId) return false;
-  const playing = Object.keys(fields).some((k) => { if (k.indexOf('p:') !== 0) return false; try { return JSON.parse(fields[k]).userId === userId; } catch (e) { return false; } });
-  return playing && !!(await store.cmd('GET', okKey(meta.hostId)));
-}
 
 function imageOf(body, fail) {
   const data = typeof body.image === 'string' ? body.image.replace(/^data:[^,]*,/, '') : '';
@@ -148,26 +120,14 @@ async function ask(ctx, what, request) {
   return { result, usage };
 }
 
-/* body: { code } — the owner's scan code switches the photo count on for this account. */
-async function unlock(ctx) {
-  const { store, userId, body, env, fail, limit } = ctx;
-  if (!env.PHOTO_AI_CODE) fail(503, 'photo_off', 'Counting from a photo isn’t set up on this server.');
-  await limit('photo-code:' + userId, 8, 3600);
-  const code = String(body.code || '').trim().toLowerCase();
-  if (!code || !same(code, String(env.PHOTO_AI_CODE).trim().toLowerCase())) fail(403, 'bad_code', 'That code isn’t right.');
-  await store.cmd('SET', okKey(userId), '1');
-  return { status: 200, body: { ok: true } };
-}
-
-/* body: { gameId } — can this account scan in this game? */
+/* Can this server scan at all? */
 async function status(ctx) {
-  return { status: 200, body: { allowed: !!ctx.env.ANTHROPIC_API_KEY && await allowed(ctx, ctx.body.gameId) } };
+  return { status: 200, body: { allowed: !!ctx.env.ANTHROPIC_API_KEY } };
 }
 
 /* body: { image, type, width, height, gameId } — where the stacks are, in pixels of the image. */
 async function find(ctx) {
   const { body, fail } = ctx;
-  if (!(await allowed(ctx, body.gameId))) fail(403, 'photo_locked', 'Scanning isn’t switched on for this game.');
   const image = imageOf(body, fail), w = Math.round(Number(body.width)) || 0, h = Math.round(Number(body.height)) || 0;
   if (!(w > 0 && h > 0 && w <= 8000 && h <= 8000)) fail(400, 'bad_image', 'That photo couldn’t be read.');
   const { result, usage } = await ask(ctx, 'find', {
@@ -185,7 +145,6 @@ async function find(ctx) {
  * single: the picture was cut out around one stack. */
 async function count(ctx) {
   const { body, fail } = ctx;
-  if (!(await allowed(ctx, body.gameId))) fail(403, 'photo_locked', 'Scanning isn’t switched on for this game.');
   const image = imageOf(body, fail);
   const colours = Array.isArray(body.colours) ? body.colours.slice(0, 12).map((c) => ({
     id: String(c && c.id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24),
@@ -211,4 +170,4 @@ async function count(ctx) {
   };
 }
 
-module.exports = { find, count, unlock, status, MODEL };
+module.exports = { find, count, status, MODEL };
