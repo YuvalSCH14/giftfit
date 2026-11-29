@@ -389,29 +389,33 @@ label.chip:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
 .fit-line b { color: var(--on-felt); font-weight: 600; font-variant-numeric: tabular-nums; }
 .fit-line .warn { display: block; color: #ffd7a1; }
 .fit-line .felt-link { margin-top: 2px; }
-/* Scanning chips with the camera: the picture fills the screen, and one line says where it has got to. */
+/* Photographing chips: the picture fills the screen, with a shutter and three dots for the three photos. */
 .scan { position: fixed; inset: 0; z-index: 60; background: #07130d; color: #f4efe2; overflow: hidden; animation: in-fade 0.18s ease both; }
 .scan video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.scan-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(7, 19, 13, 0.55) 0%, rgba(7, 19, 13, 0) 22%, rgba(7, 19, 13, 0) 52%, rgba(7, 19, 13, 0.82) 100%); }
+.scan-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(7, 19, 13, 0.7) 0%, rgba(7, 19, 13, 0) 26%, rgba(7, 19, 13, 0) 58%, rgba(7, 19, 13, 0.85) 100%); }
+.scan-flash { position: absolute; inset: 0; pointer-events: none; background: #fff; opacity: 0; }
+.scan-flash.go { animation: scan-flash 0.22s ease-out; }
+@keyframes scan-flash { from { opacity: 0.75; } to { opacity: 0; } }
 .scan-close { position: absolute; top: calc(var(--safe-t) + 6px); left: 16px; font-size: 26px; line-height: 1; }
-.scan-status { position: absolute; left: 0; right: 0; bottom: calc(var(--safe-b) + 84px); display: grid; justify-items: center; gap: 6px; padding: 0 24px; text-align: center; }
-.scan-status b { font: 600 22px/1.2 var(--display); text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6); }
-.scan-status small { min-height: 20px; font-size: 15px; color: rgba(244, 239, 226, 0.82); text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6); }
-.scan-ring { width: 60px; height: 60px; margin-bottom: 4px; border-radius: 50%; background: rgba(7, 19, 13, 0.45); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); transition: background 0.2s, transform 0.25s cubic-bezier(0.3, 1.5, 0.5, 1); }
-.scan-ring svg { width: 60px; height: 60px; fill: none; stroke-linecap: round; stroke-linejoin: round; transform: rotate(-90deg); }
-.scan-track { stroke: rgba(244, 239, 226, 0.25); stroke-width: 3; }
-.scan-arc { stroke: #f4efe2; stroke-width: 3; stroke-dasharray: 163.4; stroke-dashoffset: 163.4; transition: stroke-dashoffset 0.25s ease; }
-.scan-tick { stroke: #16211b; stroke-width: 4; stroke-dasharray: 36; stroke-dashoffset: 36; transform: rotate(90deg); transform-origin: 30px 30px; }
-.scan[data-state='looking'] .scan-track { animation: scan-breathe 1.6s ease-in-out infinite; }
-.scan[data-state='looking'] .scan-arc { opacity: 0; }
-.scan[data-state='found'] .scan-ring { animation: pop 0.3s ease; }
-.scan[data-state='found'] .scan-track { stroke: rgba(244, 239, 226, 0.7); }
-.scan[data-state='done'] .scan-ring { background: #f4efe2; transform: scale(1.12); }
-.scan[data-state='done'] .scan-tick { stroke-dashoffset: 0; transition: stroke-dashoffset 0.28s ease 0.08s; }
-.scan[data-state='done'] .scan-arc { stroke: #f4efe2; }
-.scan-foot { position: absolute; left: 0; right: 0; bottom: calc(var(--safe-b) + 18px); display: flex; justify-content: center; gap: 22px; }
-.scan-foot .felt-link { color: rgba(244, 239, 226, 0.9); }
-@keyframes scan-breathe { 50% { stroke: rgba(244, 239, 226, 0.6); } }
+.scan-top { position: absolute; left: 0; right: 0; top: calc(var(--safe-t) + 62px); display: grid; justify-items: center; gap: 6px; padding: 0 28px; text-align: center; }
+.scan-top b { font: 600 24px/1.2 var(--display); text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6); }
+.scan-top small { font-size: 15.5px; line-height: 1.35; color: rgba(244, 239, 226, 0.86); text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6); max-width: 30ch; }
+.scan-controls { position: absolute; left: 0; right: 0; bottom: calc(var(--safe-b) + 18px); display: grid; justify-items: center; gap: 14px; }
+.scan-shots { display: flex; gap: 9px; }
+.scan-shots i { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid rgba(244, 239, 226, 0.75); transition: background 0.15s, transform 0.2s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.scan-shots i.on { background: #f4efe2; transform: scale(1.2); }
+.scan-shutter { width: 78px; height: 78px; border-radius: 50%; border: 4px solid #f4efe2; background: none; padding: 0; position: relative; touch-action: manipulation; }
+.scan-shutter::after { content: ''; position: absolute; inset: 5px; border-radius: 50%; background: #f4efe2; transition: transform 0.1s; }
+.scan-shutter:active::after { transform: scale(0.88); }
+.scan-shutter:disabled { opacity: 0.45; }
+.scan-controls .felt-link { color: rgba(244, 239, 226, 0.9); }
+/* While the photos are being counted. */
+.scan-busy { display: flex; align-items: center; gap: 10px; color: var(--on-felt); }
+.spin { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid rgba(244, 239, 226, 0.3); border-top-color: var(--on-felt); animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.check-stacks { display: grid; gap: 10px; max-height: 46vh; overflow-y: auto; }
+.check-stack { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 14px; align-items: center; font-weight: 600; }
+.check-stack img { width: 96px; max-height: 150px; object-fit: contain; border-radius: 10px; background: #10241b; }
 /* The photo count: the picture with its numbers, then the total per colour. */
 .btn-icon { width: 20px; height: 20px; margin-right: 6px; vertical-align: -4px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
 .photo-read { display: block; width: 100%; max-height: 42vh; object-fit: contain; border-radius: 12px; background: #10241b; }

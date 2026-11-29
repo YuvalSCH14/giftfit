@@ -180,7 +180,7 @@
     s.friendIds = Array.isArray(s.friendIds) ? s.friendIds.filter(function (x) { return typeof x === 'string'; }) : [];
     s.count = Math.max(2, Math.min(MAX_PLAYERS, parseInt(s.count, 10) || 6));
     delete s.guests; // from before the player count became one number
-    s.signedIn = !!s.signedIn; s.showWorth = !!s.showWorth; s.tipDismissed = !!s.tipDismissed; s.photoTip = !!s.photoTip;
+    s.signedIn = !!s.signedIn; s.showWorth = !!s.showWorth; s.tipDismissed = !!s.tipDismissed;
     if (typeof saved.set !== 'string') { // from before the chip set was picked for every game
       var standard = Object.keys(PRESETS).filter(function (key) {
         return PRESETS[key].length === s.chips.length && PRESETS[key].every(function (row, i) { return s.chips[i].name === row[0] && s.chips[i].count === String(row[1]) && !s.chips[i].lock; });
@@ -773,6 +773,7 @@
       var cur = g.currency, values = gameValues(g);
       var open = canEdit(g, p), own = isMine(g, p);
       var off = open ? '' : ' disabled';
+      var busy = !!ui.scanJob && ui.scanJob.pid === c.pid && ui.scanJob.gameId === g.id; // photos taken, being counted
       var entry;
       if (c.mode === 'chips') {
         entry = '<div class="panel count-rows scroll">' + g.lines.map(function (l) {
@@ -787,11 +788,12 @@
       }
       return gameFrame({
         body: '<h1>' + (own ? 'Count your chips' : 'Count ' + esc(p.name) + '’s chips') + '</h1>' +
-          '<p class="lede">' + (c.mode === 'chips' ? 'How many of each colour ' + (own ? 'do you' : 'do they') + ' have left?' : 'What are ' + (own ? 'your' : 'their') + ' chips worth in total?') + '</p>' + entry +
+          (busy ? '<p class="lede scan-busy" role="status"><i class="spin"></i>Counting your chips. You can put the phone down.</p>'
+            : '<p class="lede">' + (c.mode === 'chips' ? 'How many of each colour ' + (own ? 'do you' : 'do they') + ' have left?' : 'What are ' + (own ? 'your' : 'their') + ' chips worth in total?') + '</p>') + entry +
           '<div class="count-total" id="countTotal"></div>' +
           (open ? '<button class="felt-link" data-act="count-mode">' + (c.mode === 'chips' ? 'Type the total instead' : 'Count chips instead') + '</button>' : ''),
         dock: !open ? '<button class="btn primary big" data-act="go" data-to="settle">See the results</button>'
-          : c.mode === 'chips' && canPhoto() ? '<div class="dock-row"><button class="btn" data-act="count-photo">' + ICON.camera + 'Scan</button><button class="btn primary big" data-act="save-count">Done</button></div>'
+          : c.mode === 'chips' && canScan(g) ? '<div class="dock-row"><button class="btn" data-act="count-photo"' + (busy ? ' disabled' : '') + '>' + ICON.camera + 'Scan</button><button class="btn primary big" data-act="save-count">Done</button></div>'
             : '<button class="btn primary big" data-act="save-count">Done</button>',
       });
     },
@@ -987,36 +989,19 @@
       }
       return html + '<div class="sheet-actions"><button class="btn" data-act="edit-box">Change chip set</button><button class="btn primary" data-act="close-sheet">Done</button></div>';
     },
-    /* Shown until a photo has worked once: three things that make the count come out right. */
-    phototip: function () {
-      var tip = function (n, title, sub) { return '<div class="todo-step"><i>' + n + '</i><span><b>' + title + '</b><small>' + sub + '</small></span></div>'; };
-      return '<h2>Count from a photo</h2><div class="todo">' + tip(1, 'Stand your chips in stacks', 'Side by side, with a small gap between them') +
-        tip(2, 'Hold the phone level with the table', 'From the side, so you see the edges of the chips') +
-        tip(3, 'Check the numbers it finds', 'You can still change them before you save') + '</div>' +
-        '<p class="sheet-note">The photo stays on your phone.</p>' +
-        '<div class="sheet-actions"><button class="btn" data-act="close-sheet">Not now</button><button class="btn primary" data-act="photo-go">Open the camera</button></div>';
+    /* The owner switches scanning on for the games they host, with the code they were given. */
+    scancode: function () {
+      return '<h2>Switch on chip scanning</h2><p class="sheet-note">Type the scan code. After that, everyone in the games you host can count their chips with three photos.</p>' +
+        '<form class="add-row" data-form="scan-code"><input type="text" id="scanCode" maxlength="12" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="Scan code" aria-label="Scan code">' +
+        '<button class="btn primary" type="submit">Switch on</button></form>';
     },
-    /* What the photo showed: the picture with a number on every stack, and the total per colour. */
-    photo: function (sheet) {
-      var g = game();
-      if (!g) return '';
-      if (sheet.state === 'busy') return '<h2>Counting your chips…</h2><p class="sheet-note">Reading the stacks in the photo.</p>';
-      if (sheet.state !== 'done') {
-        return '<h2>' + (sheet.state === 'hard' ? 'That photo is hard to read' : 'No stacks in that photo') + '</h2><p class="sheet-note">' +
-          (sheet.state === 'hard' ? 'Hold the phone lower, level with the chips, so you see their edges and not their tops. Good light helps.'
-            : 'Stand the chips in stacks and take the photo from the side, level with the table, in good light.') + '</p>' +
-          '<div class="sheet-actions"><button class="btn" data-act="close-sheet">Type them in</button><button class="btn primary" data-act="photo-go">Try again</button></div>';
-      }
-      var r = sheet.result, unsure = r.unsure;
-      var note = unsure ? (unsure === 1 ? 'One stack is' : unsure + ' stacks are') + ' marked <b>?</b> — count ' + (unsure === 1 ? 'that one' : 'those') + ' yourself to be sure.' +
-        (r.above ? ' It reads better with the phone lower, level with the chips.' : '')
-        : !r.coloursSure ? 'Check the colours below: two of them look alike in this light.' : 'Every stack read clearly.';
-      return '<h2>' + plural(r.total, 'chip') + ' found</h2><p class="sheet-note' + (unsure || !r.coloursSure ? ' warn' : '') + '">' + note + '</p>' +
-        '<img class="photo-read" src="' + sheet.picture + '" alt="Your photo with the number of chips marked on each stack">' +
-        '<div class="photo-counts">' + g.lines.map(function (l) {
-          return '<span><i class="chip sm" style="' + chipStyle(l.color) + '"></i><b>' + (r.counts[l.id] || 0) + '</b> ' + esc(l.name) + '</span>';
-        }).join('') + '</div>' +
-        '<div class="sheet-actions"><button class="btn" data-act="photo-go">Retake</button><button class="btn primary" data-act="photo-use">Use these numbers</button></div>';
+    /* Stacks the photos could not settle: the picture and the best reading, for a person to check. */
+    scancheck: function (sheet) {
+      var one = sheet.items.length === 1;
+      return '<h2>Check ' + (one ? 'this stack' : 'these stacks') + '</h2><p class="sheet-note warn">The photos weren’t clear enough to be sure of ' + (one ? 'it' : 'them') + '. What you see here is already in your numbers; change them if it’s wrong.</p>' +
+        '<div class="check-stacks">' + sheet.items.map(function (it) {
+          return '<div class="check-stack">' + (it.pic ? '<img src="' + it.pic + '" alt="">' : '') + '<span>' + esc(it.text) + '</span></div>';
+        }).join('') + '</div><div class="sheet-actions"><button class="btn primary" data-act="close-sheet">OK</button></div>';
     },
     stacks: function () {
       var g = game();
@@ -1305,267 +1290,206 @@
     var net = out - g.buyIn * (1 + (p.rebuys || 0));
     el.innerHTML = '<span>Worth <b>' + esc(money(out, g.currency)) + '</b></span><b class="' + netClass(net) + '">' + esc(netText(net, g.currency)) + '</b>';
   }
-  /* ── Counting chips from a photo ───────────
-   * The photo is read on this phone (chipcount.js) and never sent anywhere. What comes back fills
-   * in the same boxes a person would type into, so the player still looks before saving. */
-  /* Not switched on for everyone yet: it reads a clean side-on photo exactly, but a photo taken
-   * from a little above can still come out a chip over. Opening the app once with ?photo=1 turns
-   * it on for that phone (and ?photo=0 off again), so it can be tried on real chips first. */
-  function photoOn() { try { return localStorage.getItem('pokernight.photo') === '1'; } catch (e) { return false; } }
-  function canPhoto() { return photoOn() && typeof ChipCount !== 'undefined' && !!$('#chipPhoto') && !!window.URL && !!document.createElement('canvas').getContext; }
-  /* ── Scanning chips with the camera ─────────
-   * Like scanning a QR code: point the phone at the stacks and hold it there. Frames are read a
-   * few times a second (scanworker.js). A stack is only believed once three sure readings in a
-   * row say the same thing, and the scan is done when every stack has been believed. Nothing is
-   * shown but where it has got to: looking, found, counting, done. */
-  var scan = null, SCAN_NEED = 3, verTaps = 0, verTapAt = 0;
-  var SCAN_TEXT = {
-    looking: 'Point at your chips',
-    found: 'Chips detected',
-    counting: 'Counting chips',
-    done: 'Counted',
-    blocked: 'The camera isn’t available',
-  };
-  function scanShow(state, hint) {
-    if (!scan) return;
-    scan.state = state;
-    scan.el.setAttribute('data-state', state);
-    $('#scanTitle', scan.el).textContent = SCAN_TEXT[state];
-    if (hint != null) scanSay(hint, true);
-  }
-  /* The one line of advice under the title. It only changes once the same advice has come from
-   * two frames running, and then stays a moment, so it reads as guidance and not as flicker. */
-  function scanSay(text, now) {
-    if (!scan) return;
-    scan.wantN = text === scan.want ? scan.wantN + 1 : 1;
-    scan.want = text;
-    if (text === scan.hint) return;
-    if (!now && (scan.wantN < 2 || Date.now() - scan.hintAt < 1100)) return;
-    scan.hint = text;
-    scan.hintAt = Date.now();
-    $('#scanHint', scan.el).textContent = text;
-  }
-  function scanProgress(share) {
-    if (scan) $('.scan-arc', scan.el).style.strokeDashoffset = String(163.4 * (1 - Math.max(0, Math.min(1, share))));
+  /* ── Scanning chips ─────────────────────────
+   * Three quick photos, then the phone can go down. For each photo the server says where the
+   * stacks are (Claude), this page cuts each stack out and enlarges it, and the server counts
+   * that one stack. A stack is believed when two photos give the same count; the third photo
+   * settles it when the first two differ. What comes back fills in the same boxes a person
+   * would type into, so the player still looks before saving.
+   *
+   * It costs money per scan, so it is on only in games hosted by an account that has entered
+   * the scan code (five quick taps on the version label). */
+  var scan = null, scanOk = {}, verTaps = 0, verTapAt = 0;
+  function canScan(g) {
+    if (!g || !prefs.signedIn) return false;
+    if (scanOk[g.id] === undefined) { // ask once per game; the button appears when the answer is yes
+      scanOk[g.id] = null;
+      remote('POST', 'photo/status', { gameId: g.id }).then(unwrap).then(function (d) { scanOk[g.id] = !!d.allowed; if (d.allowed) softRender(); }, function () { delete scanOk[g.id]; });
+    }
+    return scanOk[g.id] === true;
   }
   function openScanner() {
     var g = game();
-    if (!g || !ui.count || scan) return;
+    if (!g || !ui.count || scan || ui.scanJob) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return pickPhoto();
     var el = document.createElement('div');
     el.className = 'scan';
     el.setAttribute('role', 'dialog');
-    el.setAttribute('aria-label', 'Scan your chips');
-    el.innerHTML = '<video playsinline muted autoplay></video><div class="scan-shade"></div>' +
+    el.setAttribute('aria-label', 'Photograph your chips');
+    el.innerHTML = '<video playsinline muted autoplay></video><div class="scan-shade"></div><div class="scan-flash"></div>' +
       '<button class="icon-btn glass scan-close" data-act="scan-close" aria-label="Close the camera">&times;</button>' +
-      '<div class="scan-status" aria-live="polite"><span class="scan-ring"><svg viewBox="0 0 60 60" aria-hidden="true">' +
-      '<circle class="scan-track" cx="30" cy="30" r="26"/><circle class="scan-arc" cx="30" cy="30" r="26"/><path class="scan-tick" d="M19 31l8 8 15-17"/></svg></span>' +
-      '<b id="scanTitle"></b><small id="scanHint"></small></div>' +
-      '<div class="scan-foot"><button class="felt-link" data-act="scan-photo" hidden>Take a photo instead</button><button class="felt-link" data-act="scan-close">Type them in instead</button></div>';
+      '<div class="scan-top" aria-live="polite"><b id="scanTitle">Take 3 photos of your chips</b><small id="scanHint">From the side, level with the table. Move a little between photos.</small></div>' +
+      '<div class="scan-controls"><div class="scan-shots" aria-hidden="true"><i></i><i></i><i></i></div>' +
+      '<button class="scan-shutter" data-act="scan-shoot" aria-label="Take a photo" disabled></button>' +
+      '<button class="felt-link" data-act="scan-photo" hidden>Use the phone’s camera instead</button>' +
+      '<button class="felt-link" data-act="scan-close">Type them in instead</button></div>';
     document.body.appendChild(el);
-    scan = {
-      el: el, video: $('video', el), canvas: document.createElement('canvas'), state: 'looking', busy: false, frame: 0, votes: [], miss: 0,
-      colours: g.lines.map(function (l) { return { id: l.id, color: l.color }; }), opened: Date.now(), foundAt: 0, moved: Date.now(), best: 0, seen: 0, hint: '', hintAt: 0, want: '', wantN: 0, frames: 0, ms: 0,
-    };
-    scanShow('looking', 'Hold the phone level with the table, at the side of the stacks');
-    scanProgress(0);
-    try {
-      scan.worker = new Worker('scanworker.js');
-      scan.worker.onmessage = function (e) { if (scan && e.data.id === scan.frame) scanResult(e.data); };
-      scan.worker.onerror = function () { if (scan) { scan.worker = null; scan.busy = false; } }; // read on this thread instead
-    } catch (e) { scan.worker = null; }
-    navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } }).then(function (stream) {
+    scan = { el: el, video: $('video', el), shots: [] };
+    navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } }).then(function (stream) {
       if (!scan || scan.el !== el) return stream.getTracks().forEach(function (t) { t.stop(); }); // closed while the phone was asking
       scan.stream = stream;
       scan.video.srcObject = stream;
       var play = scan.video.play();
-      if (play && play.catch) play.catch(function () { /* autoplay with no sound is allowed; nothing to do */ });
-      scan.timer = setInterval(scanTick, 60);
+      if (play && play.catch) play.catch(function () { /* silent autoplay is allowed; nothing to do */ });
+      scan.video.addEventListener('loadeddata', function () { if (scan && scan.el === el) $('.scan-shutter', el).disabled = false; });
     }, function () {
       if (!scan || scan.el !== el) return;
-      scanShow('blocked', 'Allow the camera for this site, or take a photo instead.');
+      $('#scanTitle', el).textContent = 'The camera isn’t available';
+      $('#scanHint', el).textContent = 'Allow the camera for this site, or use the phone’s own camera.';
       $('[data-act="scan-photo"]', el).hidden = false;
     });
   }
   function closeScanner() {
     if (!scan) return;
-    clearInterval(scan.timer);
     if (scan.stream) scan.stream.getTracks().forEach(function (t) { t.stop(); });
-    if (scan.worker) scan.worker.terminate();
     scan.el.remove();
     scan = null;
   }
-  /* One frame to the reader, whenever it is free. */
-  function scanTick() {
-    if (!scan || scan.state === 'done' || scan.state === 'blocked') return;
+  /* One tap, one photo: the picture on screen right now, at the camera's full size. */
+  function scanShoot() {
+    if (!scan || scan.shots.length >= 3) return;
     var v = scan.video;
-    if (Date.now() - scan.moved > 9000) $('[data-act="scan-photo"]', scan.el).hidden = false; // a long wait: offer the other way
-    if (scan.busy || v.readyState < 2 || !v.videoWidth) return;
-    var k = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight)), c = scan.canvas;
+    if (v.readyState < 2 || !v.videoWidth) return;
+    var k = Math.min(1, 2560 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
     c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
-    var ctx = c.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(v, 0, 0, c.width, c.height);
-    var img = ctx.getImageData(0, 0, c.width, c.height), id = ++scan.frame;
-    scan.busy = true;
-    if (scan.worker) return scan.worker.postMessage({ id: id, width: img.width, height: img.height, buffer: img.data.buffer, colours: scan.colours }, [img.data.buffer]);
-    setTimeout(function () { // no worker on this phone: read here, between frames
-      if (!scan) return;
-      var started = Date.now(), out;
-      try { out = ChipCount.scan(img, scan.colours, scan.memo = scan.memo || {}); } catch (e) { out = { stacks: [] }; }
-      var w = out.width || 1, h = out.height || 1, k2 = w / img.width;
-      scanResult({ id: id, ms: Date.now() - started, coloursSure: !!out.coloursSure, light: 128, lean: (scan.memo && scan.memo.lean) || 0, stacks: out.stacks.map(function (x) {
-        return { sure: !!x.sure, chips: x.chips.map(function (c) { return c.id; }), x0: x.x0 / w, x1: x.x1 / w, top: x.top / h, bottom: x.bottom / h, thick: x.pitch / k2, face: (x.face || 0) / x.pitch };
-      }) });
-    }, 0);
+    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    scan.shots.push(c);
+    var n = scan.shots.length, el = scan.el;
+    $$('.scan-shots i', el)[n - 1].className = 'on';
+    $('#scanTitle', el).textContent = n === 3 ? 'Got them' : n === 2 ? '1 more' : '2 more';
+    $('#scanHint', el).textContent = n === 3 ? '' : 'Move a little, then tap again.';
+    replay($('.scan-flash', el), 'go');
+    if (n === 3) {
+      var shots = scan.shots;
+      $('.scan-shutter', el).disabled = true;
+      setTimeout(function () { closeScanner(); countFromPhotos(shots); }, calm.matches ? 60 : 260);
+    }
   }
-  function scanResult(res) {
-    if (!scan || scan.state === 'done') return;
-    scan.busy = false;
-    scan.frames++; scan.ms += res.ms || 0;
-    scan.el.setAttribute('data-frames', scan.frames + ' frames, ' + Math.round(scan.ms / scan.frames) + ' ms each'); // for testing how fast a phone reads
-    var now = Date.now(), stacks = res.stacks, dark = res.light < 55;
-    // Chips are "detected" when a frame has a real stack in it (two chips or more, or several
-    // stacks) and so did the frame before. One odd frame of a glass or a card is not chips.
-    var real = stacks.length > 0 && (stacks.length > 1 || stacks[0].chips.length >= 2);
-    if (!real) {
-      scan.seen = 0;
-      if (++scan.miss >= 3 && scan.state !== 'looking') { scan.votes = []; scan.best = 0; scanProgress(0); scanShow('looking'); scan.moved = now; }
-      if (scan.state === 'looking') {
-        scanSay(dark ? 'It’s too dark here. Turn on a light' : now - scan.opened > 3000 ? 'Stand the chips in stacks, and point at their sides' : 'Hold the phone level with the table, at the side of the stacks');
-      }
-      return;
-    }
-    scan.miss = 0;
-    scan.seen++;
-    if (scan.state === 'looking' && scan.seen >= 2) {
-      scanShow('found', plural(stacks.length, 'stack') + ' in view');
-      scan.foundAt = now; scan.moved = now;
-    }
-    // A different number of stacks is a different picture: what was counted so far is for the old one.
-    if (scan.votes.length !== stacks.length) {
-      scan.votes = stacks.map(function () { return { sig: '', n: 0, chips: [] }; });
-    }
-    stacks.forEach(function (st, i) {
-      if (!st.sure || !res.coloursSure) return; // an unsure look is no evidence either way
-      var sig = st.chips.join(','), v = scan.votes[i];
-      if (v.sig === sig) v.n++; else { v.sig = sig; v.n = 1; v.chips = st.chips; } // a different answer starts that stack again
-    });
-    var got = scan.votes.reduce(function (a, v) { return a + Math.min(v.n, SCAN_NEED); }, 0);
-    if (got > scan.best) { scan.best = got; scan.moved = now; } // only getting further counts as getting somewhere
-    if (scan.state === 'found' && now - scan.foundAt > 600) scanShow('counting', 'Hold steady');
-    if (scan.state === 'counting') {
-      scanProgress(got / (scan.votes.length * SCAN_NEED));
-      // What would help most, from what this frame shows.
-      var thick = stacks.map(function (st) { return st.thick; }).sort(function (a, b) { return a - b; })[stacks.length >> 1];
-      var tall = Math.max.apply(null, stacks.map(function (st) { return st.bottom - st.top; })); // the tallest stack, as a share of the picture
-      var cut = stacks.some(function (st) { return st.x0 < 0.012 || st.x1 > 0.988 || st.top < 0.015 || st.bottom > 0.985; });
-      var above = stacks.some(function (st) { return st.face > 1.1; });
-      scanSay(cut ? 'Move back a little, so every stack is in view'
-        : thick < 10 || tall < 0.18 ? 'Move closer to the chips'
-          : dark ? 'It’s too dark here. Turn on a light'
-            : above ? 'Lower the phone, level with the chips'
-              : Math.abs(res.lean) > 0.1 ? 'Hold the phone straight'
-                : now - scan.moved > 3500 ? 'Move slowly left and right' : 'Hold steady');
-    }
-    if (scan.state !== 'looking' && scan.votes.every(function (v) { return v.n >= SCAN_NEED; })) scanDone();
-  }
-  function scanDone() {
-    var g = game(), totals = {};
-    if (!g || !ui.count) return closeScanner();
-    scan.votes.forEach(function (v) { v.chips.forEach(function (id) { totals[id] = (totals[id] || 0) + 1; }); });
-    g.lines.forEach(function (l) { ui.count.counts[l.id] = String(totals[l.id] || 0); });
-    ui.count.mode = 'chips';
-    scanProgress(1);
-    scanShow('done', '');
-    clearInterval(scan.timer);
-    render(); // the numbers are in place behind the camera by the time it closes
-    setTimeout(function () {
-      closeScanner();
-      toast('Counted. Check the numbers, then tap Done.');
-    }, calm.matches ? 300 : 850);
-  }
+  /* The phone's own camera, for when this page is not allowed to use it: one photo instead of three. */
   function pickPhoto() {
     var input = $('#chipPhoto');
     if (!input) return;
-    input.value = ''; // the same photo twice is still a new photo
+    input.value = '';
     input.click();
   }
-  /* The levelled photo, cropped to the stacks, with each chip ticked and each stack numbered. */
-  function pictureOf(res) {
-    var v = res.view, full = document.createElement('canvas');
-    full.width = v.width; full.height = v.height;
-    full.getContext('2d').putImageData(new ImageData(v.data instanceof Uint8ClampedArray ? v.data : new Uint8ClampedArray(v.data), v.width, v.height), 0, 0);
-    var p = res.pitch || 14, x0 = v.width, x1 = 0, y0 = v.height, y1 = 0;
-    res.stacks.forEach(function (s) { x0 = Math.min(x0, s.x0); x1 = Math.max(x1, s.x1); y0 = Math.min(y0, s.top); y1 = Math.max(y1, s.bottom); });
-    x0 = Math.max(0, Math.round(x0 - 2 * p)); x1 = Math.min(v.width, Math.round(x1 + 2 * p));
-    y0 = Math.max(0, Math.round(y0 - 3.4 * p)); y1 = Math.min(v.height, Math.round(y1 + 1.5 * p));
-    var k = Math.max(1, Math.min(3, 900 / (x1 - x0))), out = document.createElement('canvas'), c = out.getContext('2d');
-    out.width = Math.round((x1 - x0) * k); out.height = Math.round((y1 - y0) * k);
-    c.imageSmoothingQuality = 'high';
-    c.drawImage(full, x0, y0, x1 - x0, y1 - y0, 0, 0, out.width, out.height);
-    var X = function (x) { return (x - x0) * k; }, Y = function (y) { return (y - y0) * k; }, u = p * k;
-    res.stacks.forEach(function (s) {
-      var w = (s.x1 - s.x0) * k, tick = Math.max(6, w * 0.09);
-      c.lineWidth = Math.max(2, u * 0.12); c.lineCap = 'round';
-      [['rgba(0,0,0,0.55)', c.lineWidth + 2], [s.sure ? '#ffffff' : '#ffc46b', c.lineWidth]].forEach(function (pen) { // a tick per chip, down both sides
-        c.strokeStyle = pen[0]; c.lineWidth = pen[1];
-        c.beginPath();
-        s.chips.forEach(function (chip) {
-          var y = Y((chip.y0 + chip.y1) / 2);
-          c.moveTo(X(s.x0) - tick * 0.2, y); c.lineTo(X(s.x0) + tick, y);
-          c.moveTo(X(s.x1) - tick, y); c.lineTo(X(s.x1) + tick * 0.2, y);
-        });
-        c.stroke();
-      });
-      var label = s.chips.length + (s.sure ? '' : '?'), size = Math.max(22, Math.min(u * 1.9, w * 0.42));
-      c.font = '700 ' + size + 'px system-ui, -apple-system, sans-serif';
-      var tw = c.measureText(label).width + size * 0.8, cx = X((s.x0 + s.x1) / 2), cy = Math.max(size * 0.8, Y(s.top) - size * 1.05);
-      c.fillStyle = s.sure ? '#f4efe2' : '#ffc46b';
-      c.beginPath();
-      if (c.roundRect) c.roundRect(cx - tw / 2, cy - size * 0.7, tw, size * 1.4, size * 0.7); else c.rect(cx - tw / 2, cy - size * 0.7, tw, size * 1.4);
-      c.fill();
-      c.fillStyle = '#16211b'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText(label, cx, cy + size * 0.04);
-    });
-    return out.toDataURL('image/jpeg', 0.82);
-  }
-  function readPhoto(file) {
-    var g = game();
-    if (!g || !file || !ui.count) return;
-    openSheet({ type: 'photo', state: 'busy' });
+  function photoFromFile(file) {
+    if (!file || !ui.count || ui.scanJob) return;
     var url = URL.createObjectURL(file), img = new Image();
-    var show = function (sheet) {
-      URL.revokeObjectURL(url);
-      if (!ui.sheet || ui.sheet.type !== 'photo') return; // closed while it was counting
-      ui.sheet = sheet;
-      render();
-    };
-    img.onerror = function () { show({ type: 'photo', state: 'none' }); };
+    img.onerror = function () { URL.revokeObjectURL(url); toast('That photo couldn’t be read.'); };
     img.onload = function () {
-      setTimeout(function () { // let "Counting…" get onto the screen first
-        try {
-          var scale = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight));
-          var canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
-          canvas.width = Math.round(img.naturalWidth * scale); canvas.height = Math.round(img.naturalHeight * scale);
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          var res = ChipCount.read(ctx.getImageData(0, 0, canvas.width, canvas.height), g.lines.map(function (l) { return { id: l.id, color: l.color }; }));
-          if (!res.stacks.length) return show({ type: 'photo', state: 'none' });
-          if (res.stacks.every(function (s) { return !s.sure; })) return show({ type: 'photo', state: 'hard' }); // nothing in it could be trusted: don't offer numbers
-          show({
-            type: 'photo', state: 'done', picture: pictureOf(res),
-            result: { counts: res.counts, total: res.total, coloursSure: res.coloursSure, above: !!res.above, unsure: res.stacks.filter(function (s) { return !s.sure; }).length },
-          });
-        } catch (e) {
-          show({ type: 'photo', state: 'none' });
-        }
-      }, 80);
+      var k = Math.min(1, 2560 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      countFromPhotos([c]);
     };
     img.src = url;
+  }
+  function shrunk(canvas, most) {
+    var k = Math.min(1, most / Math.max(canvas.width, canvas.height));
+    if (k === 1) return canvas;
+    var c = document.createElement('canvas');
+    c.width = Math.round(canvas.width * k); c.height = Math.round(canvas.height * k);
+    var ctx = c.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(canvas, 0, 0, c.width, c.height);
+    return c;
+  }
+  /* One stack cut out of a photo with a little room around it, enlarged so each chip is easy to see. */
+  function cutOut(canvas, box) {
+    var mx = (box.r - box.l) * 0.1, my = (box.b - box.t) * 0.08 + 6;
+    var x0 = Math.max(0, box.l - mx), y0 = Math.max(0, box.t - my), x1 = Math.min(canvas.width, box.r + mx), y1 = Math.min(canvas.height, box.b + my);
+    var k = Math.min(4, 1500 / Math.max(x1 - x0, y1 - y0)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round((x1 - x0) * k)); c.height = Math.max(1, Math.round((y1 - y0) * k));
+    var ctx = c.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(canvas, x0, y0, x1 - x0, y1 - y0, 0, 0, c.width, c.height);
+    return c;
+  }
+  function countFromPhotos(shots) {
+    var g = game(), c = ui.count;
+    if (!g || !c || ui.scanJob) return;
+    var job = ui.scanJob = { pid: c.pid, gameId: g.id };
+    render();
+    var colours = g.lines.map(function (l) { return { id: l.id, name: l.name }; });
+    var data = function (canvas, quality) { return canvas.toDataURL('image/jpeg', quality).split(',')[1]; };
+    var post = function (path, body) { body.gameId = g.id; body.type = 'image/jpeg'; return remote('POST', path, body).then(unwrap); };
+    var stop = function (error) { return error && (error.status === 0 || error.status === 401 || error.status === 403 || error.status === 429 || error.status === 503); };
+    var find = function (canvas) {
+      var small = shrunk(canvas, 1568), k = canvas.width / small.width;
+      return post('photo/find', { image: data(small, 0.85), width: small.width, height: small.height }).then(function (d) {
+        return d.stacks.map(function (b) { return { l: b.left * k, t: b.top * k, r: b.right * k, b: b.bottom * k }; });
+      }, function (error) { if (stop(error)) throw error; return null; }); // one bad photo is not the end of it
+    };
+    var count = function (shot, box) {
+      var pic = cutOut(shots[shot], box);
+      return post('photo/count', { image: data(pic, 0.9), single: true, colours: colours }).then(function (d) {
+        var st = d.stacks.slice().sort(function (a, b) { return b.total - a.total; })[0];
+        if (!st) return null;
+        var counts = {};
+        st.runs.forEach(function (r) { counts[r.colour] = (counts[r.colour] || 0) + r.count; });
+        return { counts: counts, sure: st.sure, pic: pic, key: g.lines.map(function (l) { return counts[l.id] || 0; }).join(',') };
+      }, function (error) { if (stop(error)) throw error; return null; });
+    };
+    Promise.all(shots.map(find)).then(function (found) {
+      // The photos that agree on how many stacks there are; the odd one out saw something else.
+      var tally = {}, n = 0;
+      found.forEach(function (boxes) { if (boxes && boxes.length) tally[boxes.length] = (tally[boxes.length] || 0) + 1; });
+      Object.keys(tally).forEach(function (k) { if (tally[k] > (tally[n] || 0) || (tally[k] === tally[n] && Number(k) > n)) n = Number(k); });
+      if (!n) { var none = new Error('Couldn’t see any stacks in those photos. Stand the chips in stacks and take them from the side.'); none.plain = true; throw none; }
+      var use = [];
+      found.forEach(function (boxes, i) { if (boxes && boxes.length === n) use.push(i); });
+      var jobs = [];
+      use.slice(0, 2).forEach(function (shot) { for (var i = 0; i < n; i++) jobs.push(count(shot, found[shot][i])); });
+      return Promise.all(jobs).then(function (first) {
+        var reads = [], again = [];
+        for (var i = 0; i < n; i++) {
+          reads[i] = use.slice(0, 2).map(function (shot, k) { return first[k * n + i]; }).filter(Boolean);
+          if (use.length > 2 && (reads[i].length < 2 || reads[i][0].key !== reads[i][1].key)) again.push(i); // the third photo settles it
+        }
+        return Promise.all(again.map(function (i) { return count(use[2], found[use[2]][i]); })).then(function (more) {
+          again.forEach(function (i, k) { if (more[k]) reads[i].push(more[k]); });
+          return reads;
+        });
+      });
+    }).then(function (reads) {
+      if (ui.scanJob !== job) return;
+      ui.scanJob = null;
+      var totals = {}, doubt = [];
+      reads.forEach(function (list) {
+        var votes = {}, best = null;
+        list.forEach(function (r) { votes[r.key] = (votes[r.key] || 0) + 1; if (!best || votes[r.key] > votes[best.key]) best = r; });
+        if (!best) return doubt.push({ pic: null, text: 'This stack couldn’t be read' });
+        g.lines.forEach(function (l) { totals[l.id] = (totals[l.id] || 0) + (best.counts[l.id] || 0); });
+        if (!(votes[best.key] >= 2 || (list.length === 1 && best.sure))) {
+          doubt.push({ pic: shrunk(best.pic, 420).toDataURL('image/jpeg', 0.8), text: g.lines.filter(function (l) { return best.counts[l.id]; }).map(function (l) { return best.counts[l.id] + ' ' + l.name; }).join(', ') });
+        }
+      });
+      var counts = {};
+      g.lines.forEach(function (l) { counts[l.id] = String(totals[l.id] || 0); });
+      var here = ui.count && ui.count.pid === job.pid && ui.gameId === job.gameId && ui.screen === 'count';
+      if (!here) { // they wandered off: keep it for when they come back to cash out
+        ui.scanned = { gameId: job.gameId, pid: job.pid, counts: counts };
+        softRender();
+        return toast('Your chips are counted. Tap Cash out to check them.');
+      }
+      ui.count.counts = counts;
+      ui.count.mode = 'chips';
+      if (doubt.length) return openSheet({ type: 'scancheck', items: doubt });
+      render();
+      toast('Counted. Check the numbers, then tap Done.');
+    }).catch(function (error) {
+      if (ui.scanJob !== job) return;
+      ui.scanJob = null;
+      render();
+      toast(error && error.code === 'photo_locked' ? 'Scanning isn’t switched on for this game.' : error && (error.plain || error.status === 0 || error.code === 'too_many') ? error.message : 'Couldn’t count those photos. Type the numbers in instead.');
+    });
   }
   function startCount(g, pid) {
     var p = playerOf(g, pid);
     var c = { pid: pid, mode: p.amount != null ? 'amount' : 'chips', counts: {}, amount: p.amount != null ? String(p.amount / 100) : '' };
     g.lines.forEach(function (l) { c.counts[l.id] = p.counts ? String(p.counts[l.id] || 0) : ''; });
+    if (ui.scanned && ui.scanned.gameId === g.id && ui.scanned.pid === pid) { c.counts = ui.scanned.counts; c.mode = 'chips'; ui.scanned = null; }
     ui.count = c;
   }
 
@@ -1789,14 +1713,14 @@
     'dismiss-tip': function () { prefs.tipDismissed = true; savePrefs(); render(); },
     /* Tapping the version asks the server whether there is a newer one, and switches to it. */
     'check-update': function () {
-      // Five quick taps switch the chip scanner on or off on this phone, while it is being tried out.
+      // Five quick taps: the owner's way in to switching chip scanning on, with their code.
       var now = Date.now();
       verTaps = now - verTapAt < 1200 ? verTaps + 1 : 1;
       verTapAt = now;
       if (verTaps >= 5) {
         verTaps = 0;
-        try { localStorage.setItem('pokernight.photo', photoOn() ? '0' : '1'); } catch (e) { return; }
-        return toast(photoOn() ? 'Chip scanning is on for this phone' : 'Chip scanning is off');
+        if (!prefs.signedIn) return toast('Sign in first, then switch on chip scanning');
+        return openSheet({ type: 'scancode' });
       }
       if (verTaps > 1) return; // still tapping
       if (!('serviceWorker' in navigator)) return toast('Version ' + VERSION);
@@ -1943,18 +1867,9 @@
       updateCountTotal();
     },
     'count-photo': openScanner,
+    'scan-shoot': scanShoot,
     'scan-close': closeScanner,
     'scan-photo': function () { closeScanner(); pickPhoto(); },
-    'photo-go': function () { ui.sheet = null; render(); pickPhoto(); },
-    'photo-use': function () {
-      var g = game(), sheet = ui.sheet;
-      if (!g || !ui.count || !sheet || !sheet.result) return closeSheet();
-      g.lines.forEach(function (l) { ui.count.counts[l.id] = String(sheet.result.counts[l.id] || 0); });
-      prefs.photoTip = true;
-      savePrefs();
-      closeSheet();
-      toast('Filled in from the photo. Check, then tap Done.');
-    },
     'count-mode': function () { ui.count.mode = ui.count.mode === 'chips' ? 'amount' : 'chips'; ui.anim = 'fade'; render(); },
     'save-count': saveCount,
     'close-game': function () {
@@ -2028,6 +1943,16 @@
       input.blur();
       act({ type: 'add', guest: name }).then(render);
     },
+    'scan-code': function () {
+      var input = $('#scanCode'), code = input.value.trim();
+      if (!code) return input.focus();
+      input.blur();
+      remote('POST', 'photo/unlock', { code: code }).then(unwrap).then(function () {
+        scanOk = {};
+        closeSheet();
+        toast('Chip scanning is on for the games you host');
+      }, function (error) { toast(error.message); });
+    },
     'rename-game': function () {
       var input = $('#gameName');
       input.blur();
@@ -2097,7 +2022,7 @@
   /* A name typed in a sheet is sent when the field is left, not on every key. */
   document.addEventListener('change', function (e) {
     var el = e.target;
-    if (el.id === 'chipPhoto') return readPhoto(el.files && el.files[0]);
+    if (el.id === 'chipPhoto') return photoFromFile(el.files && el.files[0]);
     if (el.dataset.field === 'player-name' && el.value.trim()) act({ type: 'rename', pid: el.dataset.pid, name: el.value }).then(softRender);
   });
   document.addEventListener('focusout', function () {
@@ -2313,8 +2238,7 @@
     var ok = function (v) { return /^[a-z0-9]{6,40}$/.test(v || ''); };
     if (ok(q.get('g')) && ok(q.get('c'))) prefs.pending = { g: q.get('g'), c: q.get('c') };
     else if (ok(q.get('f'))) prefs.pending = { f: q.get('f') };
-    if (q.has('photo')) { try { localStorage.setItem('pokernight.photo', q.get('photo') === '1' ? '1' : '0'); } catch (e) { /* stays off */ } }
-    if (q.has('g') || q.has('f') || q.has('photo')) {
+    if (q.has('g') || q.has('f')) {
       savePrefs();
       try { history.replaceState(null, '', location.pathname); } catch (e) { /* the link just stays in the bar */ }
     }

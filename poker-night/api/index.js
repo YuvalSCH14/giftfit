@@ -149,7 +149,10 @@ async function route(req, store) {
 
   const userId = token ? await store.cmd('GET', session(sha256(token))) : null;
   if (!userId) fail(401, 'signed_out', 'Sign in to carry on.');
-  if (key === 'POST photo/count') return Photo.countFromPhoto({ store, userId, body, env: process.env, fail, limit });
+  if (req.method === 'POST' && req.path.indexOf('photo/') === 0) {
+    const photo = { 'photo/find': Photo.find, 'photo/count': Photo.count, 'photo/unlock': Photo.unlock, 'photo/status': Photo.status }[req.path];
+    if (photo) return photo({ store, userId, body, env: process.env, fail, limit });
+  }
   const core = Core.createCore({ store, rid });
   return core.handle(userId, req.method, req.path, body);
 }
@@ -198,7 +201,7 @@ module.exports = async function handler(req, res) {
   const response = await handle({
     method,
     path: url.pathname.replace(/^\/api\/?/, '').replace(/\/+$/, ''),
-    body: method === 'GET' ? undefined : await readBody(req, /\/photo\/count$/.test(url.pathname) ? MAX_PHOTO_BODY : MAX_BODY),
+    body: method === 'GET' ? undefined : await readBody(req, /\/photo\/(count|find)$/.test(url.pathname) ? MAX_PHOTO_BODY : MAX_BODY),
     cookies: parseCookies(req.headers.cookie),
     ip: forwarded || (req.socket && req.socket.remoteAddress) || 'unknown',
     origin: first(req.headers.origin),

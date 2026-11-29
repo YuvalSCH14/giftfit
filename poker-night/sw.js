@@ -3,15 +3,13 @@
  * that copy straight away and refreshed in the background, so a new version shows up on the next open.
  * Bump VERSION with every release, together with version.js, which is what the home screen shows.
  */
-var VERSION = 'poker-night-v15';
+var VERSION = 'poker-night-v16';
 var SHELL = [
   './',
   'app.css',
   'version.js',
   'solver.js',
   'core.js',
-  'chipcount.js',
-  'scanworker.js',
   'app.js',
   'manifest.webmanifest',
   'icons/icon.svg',
