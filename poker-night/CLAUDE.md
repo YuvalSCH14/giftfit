@@ -39,25 +39,33 @@ uploading this folder.
 
 ## Counting chips from photos (live since v16, 29 Nov 2026)
 
-How it works now. The Scan button on the cash-out screen opens the camera with a shutter. The
-player taps three times (three photos, moving a little between them), the camera closes, and
-the count fills in about 15 to 20 seconds later while the phone is down. For each photo the
-server asks Claude where the stacks are (`POST /api/photo/find`); the page cuts each stack out,
-enlarges it, and the server asks Claude to count that one stack (`POST /api/photo/count`,
-Claude Opus 5.5). All three photos are counted at once, each call limited to 16 seconds. A
-stack is trusted when two photos give the same count; anything else is shown with its picture
-in a "Check this stack" sheet, already included in the numbers. The player still taps Done.
+How it works now (v18, 29 Nov 2026: one photo, at the owner's request). The Scan button on the
+cash-out screen opens the camera with a shutter. The player taps once, the camera closes, and the
+count fills in while the phone is down. The server asks Claude where the stacks are
+(`POST /api/photo/find`), twice; if the two answers disagree on how many stacks there are, the
+larger set is used and the photo goes to the check sheet ("Some chips may not have been
+counted"). The page cuts each stack out three times, framed a little differently (`FRAMES` in
+`app.js`), enlarges it, and the server asks Claude to count each cut-out (`POST /api/photo/count`,
+Claude Opus 5.5). All counts run at once, each limited to 16 seconds. A stack is trusted when two
+of its three counts agree; anything else is shown with its picture in a "Check this stack" sheet,
+already included in the numbers. The player still taps Done.
+
+v16 and v17 took three photos and compared stacks across them. Three looks at one photo are less
+independent than three photos, so they may agree on a wrong count more often. Not yet measured;
+if it shows up, add a second photo back rather than trusting one look.
 
 The owner's rule for this feature: what matters is how long the player is busy (a few seconds),
 not what happens behind it. A wrong count that claims to be sure is the one unacceptable outcome.
 
-Who can use it: it costs about 30 cents of API credit per scan, so it is on only in games
-hosted by an account that entered the scan code (`PHOTO_AI_CODE` in Vercel; five quick taps on
+Who can use it: it costs roughly 25 to 30 cents of API credit per scan (v17 was about 30; v18
+makes one find call fewer and the same number of counts), so it is on only in games hosted by an
+account that entered the scan code (`PHOTO_AI_CODE` in Vercel; five quick taps on
 the version label open the box to type it), for everyone signed in and playing in that game.
 Daily caps apply. It needs an account and signal; it does not work in single-phone mode.
 
-Measured (the owner's six sample pictures, with nudged copies standing in for the three
-photos): the five countable ones came out right, 24 of 24 stacks, fully automatic. Not yet
+Measured with v17 (the owner's six sample pictures, with nudged copies standing in for the three
+photos): the five countable ones came out right, 24 of 24 stacks, fully automatic. The one-photo
+version (v18) has only been checked with made-up answers from the server, not with Claude. Not yet
 measured on real chips through a real phone camera. The owner tried the older on-phone scanner
 on real chips and it never finished, which is why this replaced it.
 
