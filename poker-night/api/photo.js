@@ -192,12 +192,12 @@ async function count(ctx) {
     name: String(c && c.name || '').replace(/[\u0000-\u001f]/g, '').slice(0, 24),
   })).filter((c) => c.id) : [];
   if (!colours.length) fail(400, 'bad_colours', 'Which chips are in this game?');
-  const list = colours.map((c) => '- id "' + c.id + '": ' + (c.name || c.id)).join('\n');
+  const list = colours.map((c) => '- id "' + c.id + '": ' + (c.name || c.id)).join('\n') + '\n- id "other": a chip that is none of these colours';
   const task = body.single
     ? 'This picture was cut out around ONE stack and enlarged. Count the chips in that stack only: it is the one in the middle that runs the height of the picture. Parts of other stacks may show at the left or right edge; leave them out. Return exactly one stack.'
     : 'Count the chips in every stack in the photo.';
   const { result, usage } = await ask(ctx, 'count', {
-    output_config: { effort: 'high', format: { type: 'json_schema', schema: countSchema(colours.map((c) => c.id)) } },
+    output_config: { effort: 'high', format: { type: 'json_schema', schema: countSchema(colours.map((c) => c.id).concat('other')) } },
     system: COUNT_SYSTEM,
     messages: [{ role: 'user', content: [image, { type: 'text', text: 'The chips in this game, by colour:\n' + list + '\n\n' + task }] }],
   });
@@ -205,7 +205,8 @@ async function count(ctx) {
     status: 200,
     body: {
       photo_ok: !!result.photo_ok, advice: String(result.advice || ''), usage,
-      stacks: (result.stacks || []).map((s) => ({ runs: (s.runs || []).filter((r) => r.count > 0), total: s.total | 0, sure: !!s.sure })),
+      // a chip that is not in this game cannot be counted for it: never sure
+      stacks: (result.stacks || []).map((s) => ({ runs: (s.runs || []).filter((r) => r.count > 0), total: s.total | 0, sure: !!s.sure && !(s.runs || []).some((r) => r.colour === 'other' && r.count > 0) })),
     },
   };
 }

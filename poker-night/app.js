@@ -1414,7 +1414,7 @@
     var colours = g.lines.map(function (l) { return { id: l.id, name: l.name }; });
     var data = function (canvas, quality) { return canvas.toDataURL('image/jpeg', quality).split(',')[1]; };
     var post = function (path, body) { body.gameId = g.id; body.type = 'image/jpeg'; return remote('POST', path, body).then(unwrap); };
-    var stop = function (error) { return error && (error.status === 0 || error.status === 401 || error.status === 403 || error.status === 429 || error.status === 503); };
+    var stop = function (error) { return error && (error.status === 0 || error.status === 401 || error.status === 403 || error.status === 503); };
     var find = function (canvas) {
       var small = shrunk(canvas, 1568), k = canvas.width / small.width;
       return post('photo/find', { image: data(small, 0.85), width: small.width, height: small.height }).then(function (d) {
@@ -1428,8 +1428,15 @@
         if (!st) return null;
         var counts = {};
         st.runs.forEach(function (r) { counts[r.colour] = (counts[r.colour] || 0) + r.count; });
-        return { counts: counts, sure: st.sure, pic: pic, key: g.lines.map(function (l) { return counts[l.id] || 0; }).join(',') };
+        return { counts: counts, sure: st.sure, other: counts.other || 0, pic: pic, key: g.lines.map(function (l) { return counts[l.id] || 0; }).join(',') + '+' + (counts.other || 0) };
       }, function (error) { if (stop(error)) throw error; return null; });
+    };
+    // A stack the API is still puzzling over after this long is one for a person to check.
+    var within = function (promise, ms) {
+      return new Promise(function (resolve, reject) {
+        var timer = setTimeout(function () { resolve(null); }, ms);
+        promise.then(function (v) { clearTimeout(timer); resolve(v); }, function (e) { clearTimeout(timer); reject(e); });
+      });
     };
     Promise.all(shots.map(find)).then(function (found) {
       // The photos that agree on how many stacks there are; the odd one out saw something else.
@@ -1439,18 +1446,14 @@
       if (!n) { var none = new Error('Couldn’t see any stacks in those photos. Stand the chips in stacks and take them from the side.'); none.plain = true; throw none; }
       var use = [];
       found.forEach(function (boxes, i) { if (boxes && boxes.length === n) use.push(i); });
+      // Every stack in every usable photo, all at once: three looks at each stack.
       var jobs = [];
-      use.slice(0, 2).forEach(function (shot) { for (var i = 0; i < n; i++) jobs.push(count(shot, found[shot][i])); });
-      return Promise.all(jobs).then(function (first) {
-        var reads = [], again = [];
-        for (var i = 0; i < n; i++) {
-          reads[i] = use.slice(0, 2).map(function (shot, k) { return first[k * n + i]; }).filter(Boolean);
-          if (use.length > 2 && (reads[i].length < 2 || reads[i][0].key !== reads[i][1].key)) again.push(i); // the third photo settles it
-        }
-        return Promise.all(again.map(function (i) { return count(use[2], found[use[2]][i]); })).then(function (more) {
-          again.forEach(function (i, k) { if (more[k]) reads[i].push(more[k]); });
-          return reads;
-        });
+      use.forEach(function (shot) { for (var i = 0; i < n; i++) jobs.push(within(count(shot, found[shot][i]), 16000)); });
+      return Promise.all(jobs).then(function (all) {
+        if (!all.some(Boolean)) { var none = new Error('Couldn’t count those photos right now. Type the numbers in instead.'); none.plain = true; throw none; }
+        var reads = [];
+        for (var i = 0; i < n; i++) reads[i] = use.map(function (shot, k) { return all[k * n + i]; }).filter(Boolean);
+        return reads;
       });
     }).then(function (reads) {
       if (ui.scanJob !== job) return;
@@ -1461,8 +1464,12 @@
         list.forEach(function (r) { votes[r.key] = (votes[r.key] || 0) + 1; if (!best || votes[r.key] > votes[best.key]) best = r; });
         if (!best) return doubt.push({ pic: null, text: 'This stack couldn’t be read' });
         g.lines.forEach(function (l) { totals[l.id] = (totals[l.id] || 0) + (best.counts[l.id] || 0); });
-        if (!(votes[best.key] >= 2 || (list.length === 1 && best.sure))) {
-          doubt.push({ pic: shrunk(best.pic, 420).toDataURL('image/jpeg', 0.8), text: g.lines.filter(function (l) { return best.counts[l.id]; }).map(function (l) { return best.counts[l.id] + ' ' + l.name; }).join(', ') });
+        if (best.other || !(votes[best.key] >= 2 || (list.length === 1 && best.sure))) {
+          doubt.push({
+            pic: shrunk(best.pic, 420).toDataURL('image/jpeg', 0.8),
+            text: g.lines.filter(function (l) { return best.counts[l.id]; }).map(function (l) { return best.counts[l.id] + ' ' + l.name; }).join(', ') +
+              (best.other ? ' and ' + plural(best.other, 'chip') + ' that ' + (best.other === 1 ? 'isn’t' : 'aren’t') + ' in this game' : ''),
+          });
         }
       });
       var counts = {};
