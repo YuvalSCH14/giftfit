@@ -475,7 +475,7 @@
         '<span>' + label + '</span>' + (badge ? '<i class="badge">' + badge + '</i>' : '') + '</button>';
     };
     return '<nav class="tabs glass" role="tablist" aria-label="Sections">' + lens(TABS) + tab('home', 'Play', ICON.play) +
-      tab('friends', 'Friends', ICON.friends, data.requests.length) + tab('history', 'History', ICON.history) + tab('lab', 'Test', ICON.lab) + '</nav>';
+      tab('friends', 'Friends', ICON.friends, data.requests.length) + tab('history', 'Stats', ICON.history) + tab('lab', 'Test', ICON.lab) + '</nav>';
   }
   function accountButton() {
     return prefs.signedIn
@@ -688,7 +688,7 @@
       if (live.length) {
         body += '<div class="center top"><h1>' + (live.length === 1 ? 'Game on' : 'Games on') + '</h1>' +
           '<div class="cards">' + live.slice(0, 2).map(gameCard).join('') + '</div>' +
-          (live.length > 2 ? '<button class="felt-link" data-act="tab" data-tab="history">+' + (live.length - 2) + ' more in History</button>' : '') + '</div>';
+          (live.length > 2 ? '<button class="felt-link" data-act="tab" data-tab="history" data-seg="nights">+' + (live.length - 2) + ' more in Stats</button>' : '') + '</div>';
       } else {
         var art = [['#f1efe6', 9], ['#c8372d', 14], ['#2f5fb3', 7]].map(function (s, i) { return stacksHtml(s[0], s[1], i * 9); }).join('');
         body += '<div class="center"><div class="art">' + art + '</div><h1>Poker night, sorted</h1>' +
@@ -995,7 +995,7 @@
       }
       return frame({
         right: accountButton(), tabs: true,
-        body: '<h1>History</h1>' + segmented('history', [['board', 'Profit'], ['wins', 'Wins'], ['nights', 'Games']]) + '<div class="panel list scroll">' + inner + '</div>',
+        body: '<h1>Stats</h1>' + segmented('history', [['board', 'Profit'], ['wins', 'Wins'], ['nights', 'Games']]) + '<div class="panel list scroll">' + inner + '</div>',
       });
     },
 
@@ -1992,7 +1992,10 @@
   }
 
   var actions = {
-    tab: function (el) { goTab(el.dataset.tab); },
+    tab: function (el) {
+      if (el.dataset.seg) ui.seg.history = el.dataset.seg; // "more in Stats" means the list of games
+      goTab(el.dataset.tab);
+    },
     go: function (el) {
       if (el.dataset.to === 'count') ui.count = null;
       go(el.dataset.to, TABS.indexOf(el.dataset.to) >= 0 ? 'fade' : 'fwd');
@@ -2279,7 +2282,7 @@
       var finish = function () {
         act({ type: 'close' }).then(function (done) {
           render();
-          if (done) toast('Saved to History');
+          if (done) toast('Saved to Stats');
         });
       };
       if (r.diff === 0) return finish();

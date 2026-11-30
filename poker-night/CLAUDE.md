@@ -46,7 +46,7 @@ game.
   "Take back". It counts as a rebuy for the seat badge and the awards. With such an amount in a game
   the results don't say which colours are over or short: the chips handed over for it aren't known.
 - All time (v28, owner's request 30 Nov 2026, after a friend's app with a Profit / Wins list): the
-  History tab is Profit | Wins | Games. Profit and Wins list every player from the finished nights
+  Stats tab (called History until v30; still `history` in the code) is Profit | Wins | Games. Profit and Wins list every player from the finished nights
   (`Core.standings`): Profit is what each is up or down in total, with a bar either side of a middle
   line; Wins is the nights they took the most off the table (a tie counts for each). Tapping a
   player opens a sheet: total won, total lost, best and worst night, and each night (tap to open
