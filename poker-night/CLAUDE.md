@@ -74,8 +74,13 @@ a scan is about 2 + 3 per stack). It needs an account and signal; it does not wo
 single-phone mode.
 
 Measured with v17 (the owner's six sample pictures, with nudged copies standing in for the three
-photos): the five countable ones came out right, 24 of 24 stacks, fully automatic. The one-photo
-version (v18) has only been checked with made-up answers from the server, not with Claude. Not yet
+photos): the five countable ones came out right, 24 of 24 stacks, fully automatic. First live one-photo
+scan (v21, 30 Nov 2026, the owner's side-on photo of 3 stacks): Claude got 3 Black, 8 Green, 33 Red,
+all right, every stack 3 of 3, in 17.6 s. Before v21 the stack finder also boxed two slivers of
+another player's chips at the photo's edge, which added a wrong 4th stack; `foreground()` in
+`api/photo.js` now drops boxes much narrower than the typical stack. Test accounts left on the live
+app by that check: scan_test_b799, scan_test_3c74, scan_test_074c (no friends; the app cannot
+delete accounts). Not yet
 measured on real chips through a real phone camera. The owner tried the older on-phone scanner
 on real chips and it never finished, which is why this replaced it.
 
