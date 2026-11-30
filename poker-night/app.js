@@ -878,7 +878,10 @@
           '<div class="count-total" id="countTotal"></div>' +
           (open ? '<button class="felt-link" data-act="count-mode">' + (c.mode === 'chips' ? 'Type the total instead' : 'Count chips instead') + '</button>' : ''),
         dock: !open ? '<button class="btn primary big" data-act="go" data-to="settle">See the results</button>'
-          : c.mode === 'chips' && canScan(g) ? '<div class="dock-row"><button class="btn" data-act="count-photo"' + (busy ? ' disabled' : '') + '>' + ICON.camera + 'Scan</button><button class="btn primary big" data-act="save-count">Done</button></div>'
+          : c.mode === 'chips' && canScan(g) ? '<div class="dock-row three"><button class="btn" data-act="count-photo"' + (busy ? ' disabled' : '') + '>' + ICON.camera + 'Scan</button>' +
+            // A photo already taken, straight from the gallery without opening the camera first.
+            '<button class="btn dock-photos" data-act="count-gallery" aria-label="Choose a photo you already took"' + (busy ? ' disabled' : '') + '>' + ICON.photos + '</button>' +
+            '<button class="btn primary big" data-act="save-count">Done</button></div>'
             : '<button class="btn primary big" data-act="save-count">Done</button>',
       });
     },
@@ -2168,6 +2171,11 @@
       var g = game();
       if (!g || !ui.count || ui.scanJob) return;
       openScanner(countFromPhoto);
+    },
+    'count-gallery': function () {
+      var g = game();
+      if (!g || !ui.count || ui.scanJob) return;
+      pickPhoto(countFromPhoto, true);
     },
     'lab-scan': function (el) {
       var provider = el.dataset.provider;

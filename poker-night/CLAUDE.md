@@ -65,6 +65,11 @@ A photo already taken (v24, owner's request 30 Nov 2026): a Photos button left o
 in the phone's own camera, opens the gallery (`#galleryPhoto`, no `capture`); the chosen picture
 goes through the same scan as a shutter photo. No extra step for anyone who takes a new photo.
 
+v25 (owner, 30 Nov 2026: "the scan button opens the camera before asking about the gallery"): a
+small photos button sits between Scan and Done on the count screen and opens the gallery directly,
+without the camera. Not a question before the camera: that would add a tap for everyone who takes
+a new photo. The Photos button inside the camera stays.
+
 v16 and v17 took three photos and compared stacks across them. Three looks at one photo are less
 independent than three photos, so they may agree on a wrong count more often. Not yet measured;
 if it shows up, add a second photo back rather than trusting one look.

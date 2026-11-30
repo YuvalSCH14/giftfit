@@ -152,6 +152,9 @@ em { font-style: normal; font-weight: 600; }
 .dock { flex: none; display: grid; gap: 6px; padding: 8px 0 calc(12px + var(--safe-b)); }
 .dock:has(+ .tabs) { padding-bottom: 10px; }
 .dock-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
+.dock-row.three { grid-template-columns: auto auto minmax(0, 1fr); }
+.dock-photos { width: 54px; padding: 0; display: grid; place-items: center; }
+.dock-photos svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
 .dock-note { text-align: center; color: var(--on-felt-2); font-size: 15px; min-height: 54px; display: grid; place-items: center; }
 
 /* ── Liquid Glass ────────────────────────────
