@@ -821,7 +821,7 @@
         var x = 50 + 51 * Math.cos(ang), y = 50 + 52 * Math.sin(ang);
         html += '<button class="seat' + (isMine(g, p) ? ' me' : '') + '" data-act="seat" data-pid="' + esc(p.pid) + '" style="left:' + x.toFixed(2) + '%;top:' + y.toFixed(2) + '%;--n:' + i + '">' +
           '<span class="avatar">' + esc(initials(p.name)) +
-          (p.rebuys ? '<span class="rebuy-badge">+' + p.rebuys + '</span>' : '') + (r.rows[i].filled ? '<span class="done-badge">&#10003;</span>' : '') + '</span>' +
+          (r.rows[i].buys ? '<span class="rebuy-badge">+' + r.rows[i].buys + '</span>' : '') + (r.rows[i].filled ? '<span class="done-badge">&#10003;</span>' : '') + '</span>' +
           '<span class="seat-name">' + esc(nameOf(g, p)) + '</span></button>';
         if (p.pid === g.dealer) {
           var dx = 50 + 33 * Math.cos(ang + 0.26), dy = 50 + 33 * Math.sin(ang + 0.26);
@@ -1065,8 +1065,8 @@
     var bottom = rows.slice().sort(function (a, b) { return a.net - b.net; })[0];
     if (top.net > 0) add('&spades;', false, 'The shark', top, 'up ' + money(top.net, cur));
     if (bottom.net < 0) add('&hearts;', true, 'Tonight’s sponsor', bottom, 'down ' + money(-bottom.net, cur));
-    var rebuyer = rows.slice().sort(function (a, b) { return b.rebuys - a.rebuys; })[0];
-    if (rebuyer.rebuys > 0) add('&diams;', true, 'Never say die', rebuyer, plural(rebuyer.rebuys, 'rebuy'));
+    var rebuyer = rows.slice().sort(function (a, b) { return b.buys - a.buys; })[0];
+    if (rebuyer.buys > 0) add('&diams;', true, 'Never say die', rebuyer, plural(rebuyer.buys, 'rebuy'));
     var steady = rows.filter(function (x) { return x !== top && x !== bottom; }).sort(function (a, b) { return Math.abs(a.net) - Math.abs(b.net); })[0];
     if (steady) add('&clubs;', false, 'The rock', steady, steady.net === 0 ? 'broke exactly even' : (steady.net > 0 ? 'up ' : 'down ') + money(Math.abs(steady.net), cur));
     return cards.length ? '<div class="awards">' + cards.join('') + '</div>' : '';
@@ -1145,25 +1145,40 @@
       return '<h2>Chips for each player</h2>' + '<div class="split-list">' + rows + '</div>' + note +
         '<div class="sheet-actions"><button class="btn" data-act="close-sheet">Cancel</button><button class="btn primary" data-act="split-save"' + (total ? '' : ' disabled') + '>Save</button></div>';
     },
-    /* The host says who bought back in. */
-    rebuy: function () {
-      var g = game();
-      if (!g) return '';
-      return '<h2>Who’s buying back in?</h2><p class="sheet-note">Adds another ' + esc(money(g.buyIn, g.currency)) + ' for them.</p><div class="tiles">' + g.players.map(function (p) {
+    /* Buying back in. The host says who (s.pid unset); anyone else can only mean themselves.
+     * One tap adds the buy-in. "A different amount" (s.custom) is for someone who comes back in
+     * with, say, 20 at a table that bought in for 30: type it, then the same tap. */
+    rebuy: function (s) {
+      var g = game(), self = g && s.pid ? playerOf(g, s.pid) : null;
+      if (!g || (s.pid && !self)) return '';
+      var cur = g.currency;
+      var field = !s.custom ? '' : '<label class="sheet-field">How much, in ' + esc(cur) + '?<input type="text" id="rebuyAmount" data-field="rebuy-amount" inputmode="decimal" maxlength="9" autocomplete="off" enterkeyhint="done" value="' + esc(s.amount || '') + '" placeholder="' + esc(fmtNumber(g.buyIn / 100, g.buyIn % 100 ? 2 : 0)) + '"' + (s.bad ? ' class="need"' : '') + '></label>' +
+        '<p class="need-msg" id="rebuyNeed">' + (s.bad ? 'Type an amount above zero.' : '') + '</p>';
+      var other = s.custom ? '' : '<button class="link quiet sheet-more" data-act="rebuy-custom">A different amount</button>';
+      if (self) {
+        return (s.custom ? '<h2>Buy back in</h2>' + field
+          : '<h2>Buy back in for ' + esc(money(g.buyIn, cur)) + '?</h2><p class="sheet-note">This adds another buy-in to what you’re in for.</p>' + other) +
+          '<div class="sheet-actions even"><button class="btn" data-act="close-sheet">Cancel</button><button class="btn primary" data-act="rebuy-pick" data-pid="' + esc(self.pid) + '">Rebuy</button></div>';
+      }
+      return '<h2>Who’s buying back in?</h2>' + (s.custom ? field : '<p class="sheet-note">Adds another ' + esc(money(g.buyIn, cur)) + ' for them.</p>') + '<div class="tiles">' + g.players.map(function (p) {
         return '<button class="tile" data-act="rebuy-pick" data-pid="' + esc(p.pid) + '">' + avatar(p.name) + '<small>' + esc(nameOf(g, p)) + '</small></button>';
-      }).join('') + '</div><div class="sheet-actions"><button class="btn primary" data-act="close-sheet">Cancel</button></div>';
+      }).join('') + '</div>' + other + '<div class="sheet-actions"><button class="btn primary" data-act="close-sheet">Cancel</button></div>';
     },
     player: function (s) {
       var g = game(), p = g && playerOf(g, s.pid);
       if (!p) return '';
       var cur = g.currency, edit = canEdit(g, p), host = isHost(g), own = isMine(g, p);
       var renamable = g.status === 'play' && ((host && !p.userId) || (own && !me().username));
-      var html = '<div class="sheet-head">' + avatar(p.name) + '<div><h2>' + esc(nameOf(g, p)) + '</h2><p class="sheet-note">In for ' + esc(money(g.buyIn * (1 + (p.rebuys || 0)), cur)) +
+      var html = '<div class="sheet-head">' + avatar(p.name) + '<div><h2>' + esc(nameOf(g, p)) + '</h2><p class="sheet-note">In for ' + esc(money(Core.paidIn(g, p), cur)) +
         (p.userId && !own ? ' · on their own phone' : '') + '</p></div></div>';
       if (renamable) html += '<label class="sheet-field">Name<input type="text" data-field="player-name" data-pid="' + esc(p.pid) + '" value="' + esc(p.name) + '" maxlength="20" autocomplete="off" autocapitalize="words" enterkeyhint="done"></label>';
       if (edit) {
         html += '<div class="sheet-line"><span>Rebuys</span><div class="stepper"><button data-act="rebuy" data-pid="' + esc(p.pid) + '" data-by="-1" aria-label="Remove a rebuy"' + (p.rebuys ? '' : ' disabled') + '>&minus;</button><output>' + (p.rebuys || 0) + '</output>' +
           '<button data-act="rebuy" data-pid="' + esc(p.pid) + '" data-by="1" aria-label="Add a rebuy">+</button></div></div>';
+        // Each time they came back in for another amount, with a way to take it back.
+        (p.adds || []).forEach(function (a, i) {
+          html += '<div class="sheet-line"><span>Plus ' + esc(money(a, cur)) + '</span><button class="link quiet" data-act="rebuy-drop" data-pid="' + esc(p.pid) + '" data-at="' + i + '">Take back</button></div>';
+        });
       } else if (g.status === 'play') html += '<p class="sheet-note">Only ' + esc(p.name) + ' or the host can change this.</p>';
       var actions = '';
       if (g.status === 'play' && host && !own) actions += '<button class="btn danger" data-act="remove-player" data-pid="' + esc(p.pid) + '">Remove</button>';
@@ -1241,7 +1256,7 @@
     var r = Core.results(g), same = seen.id === g.id, rebuys = {};
     if (same && seen.pot !== r.pot) tween($('#pot'), seen.pot, r.pot, function (v) { return money(v, g.currency); });
     g.players.forEach(function (p) {
-      rebuys[p.pid] = p.rebuys || 0;
+      rebuys[p.pid] = (p.rebuys || 0) + (p.adds || []).length;
       if (same && rebuys[p.pid] > (seen.rebuys[p.pid] || 0)) {
         var seat = $('.seat[data-pid="' + p.pid + '"]');
         if (seat) seat.classList.add('bump');
@@ -1418,7 +1433,7 @@
     if (!g || !el || !ui.count) return;
     var p = playerOf(g, ui.count.pid), out = countValue();
     if (!p || isNaN(out)) { el.innerHTML = '<span>Worth</span><b>&ndash;</b>'; return; }
-    var net = out - g.buyIn * (1 + (p.rebuys || 0));
+    var net = out - Core.paidIn(g, p);
     el.innerHTML = '<span>Worth <b>' + esc(money(out, g.currency)) + '</b></span><b class="' + netClass(net) + '">' + esc(netText(net, g.currency)) + '</b>';
   }
   /* ── Scanning chips ─────────────────────────
@@ -1766,7 +1781,7 @@
     g.players.forEach(function (p) { name[p.pid] = p.name || 'Player'; });
     var lines = ['♠ ' + g.name + ' — results', ''];
     r.rows.slice().sort(function (a, b) { return b.net - a.net; }).forEach(function (x) {
-      lines.push(x.name + ': ' + netText(x.net, cur) + (x.rebuys ? ' (' + plural(x.rebuys, 'rebuy') + ')' : ''));
+      lines.push(x.name + ': ' + netText(x.net, cur) + (x.buys ? ' (' + plural(x.buys, 'rebuy') + ')' : ''));
     });
     if (r.payments.length) {
       lines.push('', 'Who pays whom:');
@@ -1818,13 +1833,24 @@
       setTimeout(tick, delay);
     })();
   }
-  function addRebuy(pid) {
+  /* What an amount of money is in chips, the way this table reads them: points when the chips
+   * carry numbers, and at the stack's own rate when the host changed the split. */
+  function chipsFor(g, amount) {
+    var sw = Core.stackWorth(g), face = sw > 0 && sw !== g.buyIn ? Math.round((amount * sw) / g.buyIn) : amount;
+    return chipLabel(face, gameValues(g), g.currency, g.rate);
+  }
+  /* amount: cents, when it is not the buy-in. */
+  function addRebuy(pid, amount) {
     var g = game();
-    act({ type: 'rebuy', pid: pid, by: 1 }).then(function (now) {
+    act(amount ? { type: 'rebuy', pid: pid, amount: amount } : { type: 'rebuy', pid: pid, by: 1 }).then(function (now) {
+      if (!now) return; // refused: the sheet stays, with what was typed
       ui.sheet = null;
       render();
-      var p = now && now.players && playerOf(now, pid);
-      if (p && g) toast(nameOf(now, p) + (nameOf(now, p) === 'You' ? '’re' : ' is') + ' in for ' + money(now.buyIn * (1 + p.rebuys), now.currency));
+      var p = now.players && playerOf(now, pid);
+      if (!p || !g) return;
+      var chips = amount ? chipsFor(now, amount) : '';
+      toast(nameOf(now, p) + (nameOf(now, p) === 'You' ? '’re' : ' is') + ' in for ' + money(Core.paidIn(now, p), now.currency) +
+        (chips && chips !== money(amount, now.currency) ? '. That’s ' + chips + ' in chips.' : ''));
     });
   }
   function startGame() {
@@ -2122,11 +2148,28 @@
       var g = game(), mine = g && myPlayer(g);
       if (!g || ui.dealing) return;
       if (isHost(g)) return openSheet({ type: 'rebuy' });
-      if (!mine) return;
-      ask('Buy back in for ' + money(g.buyIn, g.currency) + '?', 'This adds another buy-in to what you’re in for.', 'Rebuy', function () { addRebuy(mine.pid); }, true);
+      if (mine) openSheet({ type: 'rebuy', pid: mine.pid });
     },
-    'rebuy-pick': function (el) { addRebuy(el.dataset.pid); },
+    'rebuy-custom': function () {
+      if (!ui.sheet || ui.sheet.type !== 'rebuy') return;
+      ui.sheet.custom = true;
+      ui.sheet.amount = '';
+      render();
+      var field = $('#rebuyAmount');
+      if (field) field.focus();
+    },
+    'rebuy-pick': function (el) {
+      var s = ui.sheet;
+      if (!s || s.type !== 'rebuy' || !s.custom) return addRebuy(el.dataset.pid);
+      var amount = parseMoney(s.amount);
+      if (amount > 0 && amount <= 1e7) return addRebuy(el.dataset.pid, amount);
+      s.bad = true; // say so at the field, and put them back in it
+      render();
+      var field = $('#rebuyAmount');
+      if (field) field.focus();
+    },
     rebuy: function (el) { act({ type: 'rebuy', pid: el.dataset.pid, by: Number(el.dataset.by) }).then(render); },
+    'rebuy-drop': function (el) { act({ type: 'rebuy', pid: el.dataset.pid, drop: Number(el.dataset.at) }).then(render); },
     'remove-player': function (el) {
       var g = game(), p = g && playerOf(g, el.dataset.pid);
       if (!p) return;
@@ -2326,6 +2369,14 @@
     } else if (field === 'count-amount') {
       ui.count.amount = el.value;
       updateCountTotal();
+    } else if (field === 'rebuy-amount' && ui.sheet) {
+      ui.sheet.amount = el.value;
+      if (ui.sheet.bad) { // they are fixing it: stop telling them off
+        ui.sheet.bad = false;
+        el.classList.remove('need');
+        var need = $('#rebuyNeed');
+        if (need) need.textContent = '';
+      }
     }
   });
   /* A name typed in a sheet is sent when the field is left, not on every key. */

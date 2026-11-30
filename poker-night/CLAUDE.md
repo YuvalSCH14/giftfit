@@ -38,11 +38,21 @@ game.
   buy-in stay; the points in a stack follow the chips (owner chose this: "410 points for ₪20").
   Cash-out converts chips at buy-in per stack (`chipsWorth` / `results` in `core.js`), sharing out
   leftover cents so a full table still adds up to the pot exactly. Host only, while in play.
+- Back in for another amount (v27, owner's request 30 Nov 2026: "someone comes back in with 20
+  when the buy-in is 30"): the Rebuy sheet has a quiet "A different amount" link. It shows one
+  field; type the amount, then the same tap as a normal rebuy (the player's tile for the host, the
+  Rebuy button for a player). The one-tap rebuy is unchanged. Each amount is kept on the player
+  (`adds`, cents; `Core.paidIn` is what someone has put in) and listed in the player's sheet with
+  "Take back". It counts as a rebuy for the seat badge and the awards. With such an amount in a game
+  the results don't say which colours are over or short: the chips handed over for it aren't known.
 - Rarely used things live in the menu or a sheet, not on the main screens.
 - Problems are shown where they are (the field that is wrong), not as a separate screen.
 - Plain words. No poker or software jargon where a normal word will do.
 
 ## Releasing
+
+Standing instruction from the owner (30 Nov 2026): **commit, push, deploy and merge without
+asking.** When a change is built and checked, release it and say what went out.
 
 Bump `version.js` and `VERSION` in `sw.js` together (a test checks they match); the home screen
 shows the number. Run `npm test`. The project on Vercel is not linked to Git: it is deployed by

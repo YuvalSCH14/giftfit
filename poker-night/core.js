@@ -162,6 +162,11 @@
     return sw > 0 && sw !== game.buyIn ? Math.round((raw * game.buyIn) / sw) : raw;
   }
 
+  /* What a player has put in: the buy-in, each rebuy, and each time they bought back in for some
+   * other amount (adds, in cents: "another 20" at a table with a buy-in of 30). */
+  function extraOf(p) { return (Array.isArray(p.adds) ? p.adds : []).reduce(function (a, x) { return a + x; }, 0); }
+  function paidIn(game, p) { return game.buyIn * (1 + (p.rebuys || 0)) + extraOf(p); }
+
   function results(game) {
     var buy = game.buyIn, sw = stackWorth(game), scaled = sw > 0 && sw !== buy;
     // With a changed split, each count is converted at buy-in per stack. The leftover cents of that
@@ -177,7 +182,7 @@
       parts.slice().sort(function (a, b) { return b.frac - a.frac; }).forEach(function (x, i) { share[x.pid] = x.base + (i < extra ? 1 : 0); });
     }
     var rows = game.players.map(function (p) {
-      var paid = buy * (1 + (p.rebuys || 0));
+      var paid = paidIn(game, p), extra = extraOf(p);
       var filled = false, out = 0;
       if (p.counts) {
         filled = true;
@@ -186,7 +191,8 @@
         filled = true;
         out = p.amount;
       }
-      return { pid: p.pid, userId: p.userId, name: p.name, rebuys: p.rebuys || 0, paid: paid, out: out, filled: filled, net: out - paid };
+      // buys: how many times they bought back in, whatever the amount
+      return { pid: p.pid, userId: p.userId, name: p.name, rebuys: p.rebuys || 0, extra: extra, buys: (p.rebuys || 0) + (extra ? p.adds.length : 0), paid: paid, out: out, filled: filled, net: out - paid };
     });
     var pot = 0, counted = 0, waiting = 0;
     rows.forEach(function (r) {
@@ -194,9 +200,10 @@
       if (r.filled) counted += r.out; else waiting++;
     });
     var done = waiting === 0;
-    // When every count was made in chips, say which colours are over or short.
+    // When every count was made in chips, say which colours are over or short. Not when someone
+    // bought back in for another amount: which chips they were handed is not known.
     var offs = [];
-    if (done && game.players.every(function (p) { return p.counts; })) {
+    if (done && game.players.every(function (p) { return p.counts; }) && !rows.some(function (r) { return r.extra; })) {
       var stacksOut = rows.reduce(function (a, r) { return a + 1 + r.rebuys; }, 0);
       game.lines.forEach(function (l) {
         var got = game.players.reduce(function (a, p) { return a + (p.counts[l.id] || 0); }, 0);
@@ -447,7 +454,17 @@
       switch (body.type) {
         case 'rebuy':
           needOpen(); ownOrHost();
-          target.rebuys = Math.max(0, Math.min(99, (target.rebuys || 0) + (body.by === -1 ? -1 : 1)));
+          var adds = Array.isArray(target.adds) ? target.adds.slice() : [];
+          if (body.amount != null && body.amount !== meta.buyIn) { // back in for another amount than the buy-in
+            var add = int(body.amount);
+            if (!(add > 0 && add <= 1e7)) fail(400, 'bad_amount', 'Type an amount above zero.');
+            if (adds.length >= 50) fail(400, 'too_many', 'That’s a lot of buy-ins. Remove one first.');
+            target.adds = adds.concat(add);
+          } else if (body.drop != null) { // take one of those back
+            var at = int(body.drop);
+            if (at >= 0 && at < adds.length) adds.splice(at, 1);
+            target.adds = adds;
+          } else target.rebuys = Math.max(0, Math.min(99, (target.rebuys || 0) + (body.by === -1 ? -1 : 1)));
           await savePlayer(id, target);
           break;
         case 'count':
@@ -594,5 +611,5 @@
     return { handle: handle };
   }
 
-  return { createCore: createCore, MemoryStore: MemoryStore, results: results, chipsWorth: chipsWorth, stackWorth: stackWorth, K: K, MAX_PLAYERS: MAX_PLAYERS, CURRENCIES: CURRENCIES, str: str };
+  return { createCore: createCore, MemoryStore: MemoryStore, results: results, paidIn: paidIn, chipsWorth: chipsWorth, stackWorth: stackWorth, K: K, MAX_PLAYERS: MAX_PLAYERS, CURRENCIES: CURRENCIES, str: str };
 });

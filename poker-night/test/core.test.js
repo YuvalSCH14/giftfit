@@ -145,6 +145,48 @@ test('each player enters their own chips; the host can enter for anyone', async 
   assert.equal((await act('a', { type: 'reopen' })).status, 'play');
 });
 
+test('a player can buy back in for an amount that is not the buy-in', async () => {
+  const t = await threeFriends();
+  const game = await t.call('a', 'POST', 'games', newGame({ friendIds: ['b'] }));
+  const act = (uid, body) => t.call(uid, 'POST', 'games/' + game.id + '/act', body);
+
+  // Omer puts in another $10 on top of his $20; it is not counted as a rebuy.
+  const more = await act('b', { type: 'rebuy', pid: 'b', amount: 1000 });
+  assert.deepEqual(more.players[1].adds, [1000]);
+  assert.equal(more.players[1].rebuys, 0);
+  assert.equal(Core.paidIn(more, more.players[1]), 3000);
+  assert.equal(Core.paidIn(more, more.players[0]), 2000);
+
+  // Only an amount above zero, in whole cents; and only for yourself unless you host.
+  for (const amount of [0, -500, 12.5, 'ten', 1e7 + 1]) assert.equal((await act('b', { type: 'rebuy', pid: 'b', amount })).code, 'bad_amount');
+  assert.equal((await act('b', { type: 'rebuy', pid: 'a', amount: 500 })).code, 'not_yours');
+  // Exactly the buy-in is simply a rebuy.
+  const same = await act('a', { type: 'rebuy', pid: 'b', amount: 2000 });
+  assert.equal(same.players[1].rebuys, 1);
+  assert.deepEqual(same.players[1].adds, [1000]);
+  await act('a', { type: 'rebuy', pid: 'b', by: -1 });
+
+  // A second one, then the first is taken back.
+  await act('b', { type: 'rebuy', pid: 'b', amount: 700 });
+  const dropped = await act('b', { type: 'rebuy', pid: 'b', drop: 1 });
+  assert.deepEqual(dropped.players[1].adds, [1000]);
+  assert.deepEqual((await act('b', { type: 'rebuy', pid: 'b', drop: 7 })).players[1].adds, [1000]);
+
+  // $50 in the pot. Dana ends with $30 (5 extra Greens), Omer with $20.
+  await act('a', { type: 'count', pid: 'a', counts: { c0: 10, c1: 12, c2: 6, c3: 10 } });
+  const full = await act('b', { type: 'count', pid: 'b', counts: { c0: 10, c1: 12, c2: 6, c3: 5 } });
+  const r = Core.results(full);
+  assert.equal(r.pot, 5000);
+  assert.equal(r.diff, 0);
+  assert.deepEqual(r.rows.map((x) => x.paid), [2000, 3000]);
+  assert.deepEqual(r.rows.map((x) => x.net), [1000, -1000]);
+  assert.deepEqual(r.rows.map((x) => x.buys), [0, 1]);
+  assert.deepEqual(r.rows.map((x) => x.extra), [0, 1000]);
+  // Which chips the extra $10 was handed out in is not known, so no colour is called off.
+  assert.deepEqual(r.offs, []);
+  assert.deepEqual(r.payments, [{ from: 'b', to: 'a', amount: 1000 }]);
+});
+
 test('a miscount says which colours are off', async () => {
   const t = await threeFriends();
   const game = await t.call('a', 'POST', 'games', newGame({ friendIds: ['b'] }));

@@ -363,7 +363,7 @@ label.chip:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
 .row-actions { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; margin: 6px 0 -8px; flex-wrap: wrap; }
 .box .hint { margin: 10px 0 2px; font-size: 14px; color: var(--ink-2); }
 /* A colour that still needs its number: marked where it is, and named once underneath. */
-.chip-row input.need { border-color: var(--red); box-shadow: 0 0 0 1px var(--red); background: #fdf1ef; }
+.chip-row input.need, .sheet-field input.need { border-color: var(--red); box-shadow: 0 0 0 1px var(--red); background: #fdf1ef; }
 .need-msg { margin: 8px 0 2px; font-size: 14.5px; font-weight: 600; color: var(--red); }
 .need-msg:empty { display: none; }
 .choice .warn { color: var(--red); font-weight: 600; }
@@ -547,6 +547,8 @@ button.row:active { background: var(--card-inset); }
 .sheet-note { font-size: 14.5px; color: var(--ink-2); }
 .sheet > h2 + .sheet-note { margin-top: -10px; }
 .sheet-head > div { min-width: 0; display: grid; gap: 2px; }
+.sheet-more { justify-self: center; align-self: center; margin: -6px 0; }
+.sheet .need-msg { margin: -8px 0 0; }
 .sheet-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; }
 .sheet-actions { display: flex; gap: 8px; margin-top: 2px; }
 .sheet-actions .btn { flex: 1 1 0; min-width: 0; min-height: 50px; padding-inline: 8px; }
