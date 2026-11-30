@@ -56,7 +56,12 @@ asking.** When a change is built and checked, release it and say what went out.
 
 Bump `version.js` and `VERSION` in `sw.js` together (a test checks they match); the home screen
 shows the number. Run `npm test`. The project on Vercel is not linked to Git: it is deployed by
-uploading this folder.
+uploading this folder, or (v27, with no Vercel token in the session) through the Vercel connector as
+a Git deployment of the pushed commit: `create_deployment` with `project: "poker-night"`, a `gitSource`
+of this repository, branch and sha, and `projectSettings: { rootDirectory: "poker-night", framework:
+null }`. Without that root directory it would put GiftFit on Poker Night's address, so build a
+preview first (no `target`), check its `version.js`, then repeat with `target: "production"`.
+The branch is merged into `main` after a release; merging does not redeploy GiftFit.
 
 ## Counting chips from photos (live since v16, 29 Nov 2026)
 
