@@ -1445,24 +1445,35 @@
     var el = $('#chipTotal');
     if (el) el.textContent = total ? fmtNumber(total, 0) + ' chips' : 'No chips yet';
   }
-  function countValue() {
-    var g = game(), c = ui.count;
-    if (!g || !c) return NaN;
-    if (c.mode === 'amount') return parseMoney(c.amount);
-    var any = false, counts = {};
+  /* The chips typed in so far on the count screen, per colour; null when there are none yet. */
+  function countChips() {
+    var g = game(), c = ui.count, any = false, counts = {};
+    if (!g || !c || c.mode !== 'chips') return null;
     g.lines.forEach(function (l) {
       var raw = String(c.counts[l.id] || '').trim();
       if (/^\d+$/.test(raw)) { any = true; counts[l.id] = parseInt(raw, 10); }
     });
-    return any ? Core.chipsWorth(g, counts) : NaN;
+    return any ? counts : null;
   }
+  function countValue() {
+    var g = game(), c = ui.count;
+    if (!g || !c) return NaN;
+    if (c.mode === 'amount') return parseMoney(c.amount);
+    var counts = countChips();
+    return counts ? Core.chipsWorth(g, counts) : NaN;
+  }
+  /* Under the count: what the chips add up to and what that makes the night. At a table that reads
+   * its chips in points, the points come first: that is the number people check against the chips
+   * in front of them before they tap Done. */
   function updateCountTotal() {
     var g = game(), el = $('#countTotal');
     if (!g || !el || !ui.count) return;
     var p = playerOf(g, ui.count.pid), out = countValue();
     if (!p || isNaN(out)) { el.innerHTML = '<span>Worth</span><b>&ndash;</b>'; return; }
-    var net = out - Core.paidIn(g, p);
-    el.innerHTML = '<span>Worth <b>' + esc(money(out, g.currency)) + '</b></span><b class="' + netClass(net) + '">' + esc(netText(net, g.currency)) + '</b>';
+    var net = out - Core.paidIn(g, p), counts = countChips(), values = gameValues(g);
+    var points = counts && (g.rate > 1 || (prefs.display === 'points' && ratio(values) > 1))
+      ? '<b>' + esc(chipText(Core.faceTotal(g, counts), values, g.currency, g.rate)) + '</b> points · worth ' : 'Worth ';
+    el.innerHTML = '<span>' + points + '<b>' + esc(money(out, g.currency)) + '</b></span><b class="' + netClass(net) + '">' + esc(netText(net, g.currency)) + '</b>';
   }
   /* ── Scanning chips ─────────────────────────
    * One photo, then the phone can go down. The server says where the stacks are (Claude), this

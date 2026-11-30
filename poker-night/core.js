@@ -637,5 +637,5 @@
     return { handle: handle };
   }
 
-  return { createCore: createCore, MemoryStore: MemoryStore, results: results, standings: standings, paidIn: paidIn, chipsWorth: chipsWorth, stackWorth: stackWorth, K: K, MAX_PLAYERS: MAX_PLAYERS, CURRENCIES: CURRENCIES, str: str };
+  return { createCore: createCore, MemoryStore: MemoryStore, results: results, standings: standings, paidIn: paidIn, faceTotal: faceTotal, chipsWorth: chipsWorth, stackWorth: stackWorth, K: K, MAX_PLAYERS: MAX_PLAYERS, CURRENCIES: CURRENCIES, str: str };
 });

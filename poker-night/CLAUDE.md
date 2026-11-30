@@ -55,6 +55,9 @@ game.
   later signs up is two rows); totals are per currency; the list covers the 150 most recent nights
   the server sends (`MAX_GAMES`). It was the old "Winners" list, which already added up the nets.
   A chart class must not be called `.bar`: that is the page header.
+- Total points on the count screen (v29, owner's request 30 Nov 2026): at a table that reads its
+  chips in points, the line under the count says "1,845 points · worth ₪92.25" before Done, typed or
+  scanned. A table that reads its chips as cash keeps "Worth ₪92.25".
 - Rarely used things live in the menu or a sheet, not on the main screens.
 - Problems are shown where they are (the field that is wrong), not as a separate screen.
 - Plain words. No poker or software jargon where a normal word will do.
