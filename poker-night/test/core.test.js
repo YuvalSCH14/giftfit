@@ -187,6 +187,34 @@ test('a player can buy back in for an amount that is not the buy-in', async () =
   assert.deepEqual(r.payments, [{ from: 'b', to: 'a', amount: 1000 }]);
 });
 
+test('all-time standings add up every finished night for each player', async () => {
+  const t = await threeFriends();
+  const play = async (extra, amounts) => {
+    const g = await t.call('a', 'POST', 'games', newGame(extra));
+    const act = (body) => t.call('a', 'POST', 'games/' + g.id + '/act', body);
+    for (let i = 0; i < g.players.length && amounts; i++) await act({ type: 'count', pid: g.players[i].pid, amount: amounts[i] });
+    return amounts ? act({ type: 'close' }) : g;
+  };
+  // Night 1: Dana +$20, Omer -$20, Yoni even. Night 2: Dana -$10, Omer +$10. Night 3 is still being played.
+  await play({ name: 'One', friendIds: ['b'], guests: ['Yoni'] }, [4000, 0, 2000]);
+  await play({ name: 'Two', friendIds: ['b'] }, [1000, 3000]);
+  await play({ name: 'Three', friendIds: ['b'] });
+
+  const games = (await t.call('a', 'GET', 'state')).games;
+  const list = Core.standings(games);
+  assert.deepEqual(list.map((x) => x.name), ['Dana', 'Yoni', 'Omer']); // best first
+  const [dana, yoni, omer] = list;
+  assert.deepEqual([dana.key, dana.nights, dana.wins, dana.net, dana.won, dana.lost], ['a', 2, 1, { $: 1000 }, { $: 2000 }, { $: 1000 }]);
+  assert.deepEqual([omer.key, omer.nights, omer.wins, omer.net, omer.won, omer.lost], ['b', 2, 1, { $: -1000 }, { $: 1000 }, { $: 2000 }]);
+  assert.deepEqual([yoni.key, yoni.nights, yoni.wins, yoni.net, yoni.won, yoni.lost], ['guest:yoni', 1, 0, { $: 0 }, {}, {}]);
+  // Each night a player was in, with what they made of it.
+  assert.deepEqual(dana.games.map((x) => [x.name, x.net, x.currency, x.won]).sort(), [['One', 2000, '$', true], ['Two', -1000, '$', false]]);
+  assert.deepEqual(yoni.games.map((x) => x.name), ['One']);
+  assert.ok(dana.games.every((x) => x.id && x.createdAt));
+  // Nothing finished, nothing to show.
+  assert.deepEqual(Core.standings(games.filter((g) => g.status !== 'done')), []);
+});
+
 test('a miscount says which colours are off', async () => {
   const t = await threeFriends();
   const game = await t.call('a', 'POST', 'games', newGame({ friendIds: ['b'] }));

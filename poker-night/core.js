@@ -217,6 +217,32 @@
     };
   }
 
+  /* All time: every finished night added up for each player. Someone with an account is one player
+   * whatever they were called on the night; a guest is matched by name. net, won and lost are per
+   * currency, in cents (won: the nights they came out ahead, lost: the nights they came out behind).
+   * wins: the nights they took the most off the table. Best first. */
+  function standings(games) {
+    var board = {};
+    games.forEach(function (g) {
+      if (g.status !== 'done') return;
+      var rows = results(g).rows, c = g.currency;
+      var top = rows.reduce(function (a, x) { return Math.max(a, x.net); }, 0);
+      rows.forEach(function (x) {
+        var key = x.userId || 'guest:' + String(x.name || '').trim().toLowerCase();
+        var b = board[key] || (board[key] = { key: key, userId: x.userId || null, name: x.name, nights: 0, wins: 0, net: {}, won: {}, lost: {}, games: [] });
+        var won = x.net > 0 && x.net === top;
+        b.nights++;
+        if (won) b.wins++;
+        b.net[c] = (b.net[c] || 0) + x.net;
+        if (x.net > 0) b.won[c] = (b.won[c] || 0) + x.net;
+        if (x.net < 0) b.lost[c] = (b.lost[c] || 0) - x.net;
+        b.games.push({ id: g.id, name: g.name, createdAt: g.createdAt, currency: c, net: x.net, won: won });
+      });
+    });
+    var total = function (b) { return Object.keys(b.net).reduce(function (a, k) { return a + b.net[k]; }, 0); };
+    return Object.keys(board).map(function (k) { return board[k]; }).sort(function (a, b) { return total(b) - total(a) || b.wins - a.wins; });
+  }
+
   /* ── The app ─────────────────────────────── */
   function createCore(opts) {
     var store = opts.store;
@@ -611,5 +637,5 @@
     return { handle: handle };
   }
 
-  return { createCore: createCore, MemoryStore: MemoryStore, results: results, paidIn: paidIn, chipsWorth: chipsWorth, stackWorth: stackWorth, K: K, MAX_PLAYERS: MAX_PLAYERS, CURRENCIES: CURRENCIES, str: str };
+  return { createCore: createCore, MemoryStore: MemoryStore, results: results, standings: standings, paidIn: paidIn, chipsWorth: chipsWorth, stackWorth: stackWorth, K: K, MAX_PLAYERS: MAX_PLAYERS, CURRENCIES: CURRENCIES, str: str };
 });

@@ -502,6 +502,28 @@ button.row:active { background: var(--card-inset); }
 .tag { flex: none; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--rule-strong); background: none; color: var(--ink); font-size: 13.5px; font-weight: 600; }
 .tag.solid { min-height: 36px; background: var(--ink); border-color: var(--ink); color: var(--card); }
 .waiting { font-size: 14px; color: var(--ink-3); }
+/* All time: a bar per player. Profit grows right of the middle line, a loss left of it. */
+.row.stand { gap: 10px; }
+.stand-val { flex: none; width: 96px; display: grid; justify-items: end; }
+.stand-val .net { font-size: 17px; }
+.stand-bar { position: relative; flex: none; width: 76px; height: 16px; }
+.stand-bar::before { content: ''; position: absolute; left: 50%; top: -5px; bottom: -5px; width: 1px; background: var(--rule-strong); }
+.stand-bar i { position: absolute; top: 0; bottom: 0; min-width: 3px; }
+.stand-bar i.up { left: 50%; border-radius: 0 5px 5px 0; background: var(--green); opacity: 0.75; }
+.stand-bar i.down { right: 50%; border-radius: 5px 0 0 5px; background: var(--red); opacity: 0.7; }
+.stand-bar.one { width: 96px; }
+.stand-bar.one::before { left: 0; }
+.stand-bar.one i { left: 0; border-radius: 0 5px 5px 0; background: var(--ink); opacity: 0.8; }
+.stand-val.wins { width: 34px; }
+.net.wins { font: 700 18px/1.2 var(--display); color: var(--ink); }
+.stand-net { margin-left: auto; display: grid; justify-items: end; }
+.stand-net .net { font-size: 22px; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stat { display: grid; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--card-inset); }
+.stat small { font-size: 13px; color: var(--ink-2); }
+.stat b { font: 700 18px/1.2 var(--display); font-variant-numeric: tabular-nums; }
+.sheet .list.nights { max-height: 30vh; overflow-y: auto; overscroll-behavior: contain; }
+.sheet .list.nights .row:first-child { border-top: 0; }
 .rank { width: 22px; flex: none; text-align: center; font: 600 15px/1 var(--display); color: var(--ink-3); }
 .empty { color: var(--ink-2); padding: 12px 0; font-size: 15px; }
 .add-row { display: flex; gap: 8px; align-items: center; }

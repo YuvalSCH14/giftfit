@@ -45,6 +45,16 @@ game.
   (`adds`, cents; `Core.paidIn` is what someone has put in) and listed in the player's sheet with
   "Take back". It counts as a rebuy for the seat badge and the awards. With such an amount in a game
   the results don't say which colours are over or short: the chips handed over for it aren't known.
+- All time (v28, owner's request 30 Nov 2026, after a friend's app with a Profit / Wins list): the
+  History tab is Profit | Wins | Games. Profit and Wins list every player from the finished nights
+  (`Core.standings`): Profit is what each is up or down in total, with a bar either side of a middle
+  line; Wins is the nights they took the most off the table (a tie counts for each). Tapping a
+  player opens a sheet: total won, total lost, best and worst night, and each night (tap to open
+  it). What the owner left open and how it was settled: only finished nights count; someone with an
+  account is one player whatever name they played under, a guest is matched by name (so a guest who
+  later signs up is two rows); totals are per currency; the list covers the 150 most recent nights
+  the server sends (`MAX_GAMES`). It was the old "Winners" list, which already added up the nets.
+  A chart class must not be called `.bar`: that is the page header.
 - Rarely used things live in the menu or a sheet, not on the main screens.
 - Problems are shown where they are (the field that is wrong), not as a separate screen.
 - Plain words. No poker or software jargon where a normal word will do.
