@@ -970,23 +970,20 @@
     history: function () {
       var done = data.games.filter(function (g) { return g.status === 'done'; });
       var inner;
-      if (ui.seg.history === 'board') {
-        var board = {};
-        done.forEach(function (g) {
-          Core.results(g).rows.forEach(function (x) {
-            var key = x.userId || 'guest:' + x.name.trim().toLowerCase();
-            if (!board[key]) board[key] = { name: x.userId === me().id && me().username ? 'You' : x.name, nights: 0, net: {} };
-            board[key].nights++;
-            board[key].net[g.currency] = (board[key].net[g.currency] || 0) + x.net;
-          });
-        });
-        var list = Object.keys(board).map(function (k) { return board[k]; });
-        var total = function (b) { return Object.keys(b.net).reduce(function (a, c) { return a + b.net[c]; }, 0); };
-        list.sort(function (a, b) { return total(b) - total(a); });
+      if (ui.seg.history !== 'nights') {
+        // All time, per player: what they are up or down (Profit), or the nights they took the most (Wins).
+        var wins = ui.seg.history === 'wins', list = Core.standings(done);
+        if (wins) list.sort(function (a, b) { return b.wins - a.wins || b.wins / b.nights - a.wins / a.nights || allNet(b) - allNet(a); });
+        var most = list.reduce(function (a, b) { return Math.max(a, wins ? b.wins : Math.abs(allNet(b))); }, 0) || 1;
         inner = list.length ? list.map(function (b, i) {
-          var nets = Object.keys(b.net).map(function (c) { return '<span class="net ' + netClass(b.net[c]) + '">' + esc(netText(b.net[c], c)) + '</span>'; }).join(' ');
-          return '<div class="row" style="--n:' + i + '"><span class="rank">' + (i + 1) + '</span><span class="row-name"><b>' + esc(b.name) + '</b><small>' + plural(b.nights, 'night') + '</small></span>' + nets + '</div>';
-        }).join('') : '<div class="empty">Finish a game and the winners list starts here.</div>';
+          var net = allNet(b), size = Math.round(((wins ? b.wins : Math.abs(net)) / most) * 100);
+          var fill = wins ? b.wins : net; // nothing to draw for no wins, or for someone who is even
+          var bar = wins ? '<span class="stand-bar one">' + (fill ? '<i style="width:' + size + '%"></i>' : '') + '</span>'
+            : '<span class="stand-bar">' + (fill ? '<i class="' + (net < 0 ? 'down' : 'up') + '" style="width:' + size / 2 + '%"></i>' : '') + '</span>';
+          var right = wins ? '<span class="stand-val wins"><span class="net wins">' + b.wins + '</span></span>' : '<span class="stand-val">' + netsHtml(b.net) + '</span>';
+          return '<button class="row stand" style="--n:' + i + '" data-act="standing" data-key="' + esc(b.key) + '"><span class="rank">' + (i + 1) + '</span>' +
+            '<span class="row-name"><b>' + esc(standName(b)) + '</b><small>' + (wins ? 'Won ' + b.wins + ' of ' : '') + plural(b.nights, 'night') + '</small></span>' + bar + right + '</button>';
+        }).join('') : '<div class="empty">Finish a game and everyone’s all-time total starts here.</div>';
       } else {
         inner = data.games.length ? data.games.map(function (g, i) {
           var r = Core.results(g), when = new Date(g.createdAt), mine = myRow(g, r);
@@ -998,7 +995,7 @@
       }
       return frame({
         right: accountButton(), tabs: true,
-        body: '<h1>History</h1>' + segmented('history', [['board', 'Winners'], ['nights', 'Games']]) + '<div class="panel list scroll">' + inner + '</div>',
+        body: '<h1>History</h1>' + segmented('history', [['board', 'Profit'], ['wins', 'Wins'], ['nights', 'Games']]) + '<div class="panel list scroll">' + inner + '</div>',
       });
     },
 
@@ -1053,6 +1050,18 @@
       });
     },
   };
+
+  /* All-time standings (Core.standings): a player's total across currencies (for ranking and the
+   * bars), their name as this phone says it, and their totals as text, one per currency. */
+  function allNet(b) { return Object.keys(b.net).reduce(function (a, c) { return a + b.net[c]; }, 0); }
+  function standName(b) { return b.userId && b.userId === me().id && me().username ? 'You' : b.name || 'Player'; }
+  function netsHtml(net) {
+    return Object.keys(net).map(function (c) { return '<span class="net ' + netClass(net[c]) + '">' + esc(netText(net[c], c)) + '</span>'; }).join(' ');
+  }
+  function sumsText(sums) {
+    var keys = Object.keys(sums);
+    return keys.length ? keys.map(function (c) { return money(sums[c], c); }).join(' · ') : '–';
+  }
 
   function awardsHtml(g, r) {
     var rows = r.rows.slice();
@@ -1163,6 +1172,25 @@
       return '<h2>Who’s buying back in?</h2>' + (s.custom ? field : '<p class="sheet-note">Adds another ' + esc(money(g.buyIn, cur)) + ' for them.</p>') + '<div class="tiles">' + g.players.map(function (p) {
         return '<button class="tile" data-act="rebuy-pick" data-pid="' + esc(p.pid) + '">' + avatar(p.name) + '<small>' + esc(nameOf(g, p)) + '</small></button>';
       }).join('') + '</div>' + other + '<div class="sheet-actions"><button class="btn primary" data-act="close-sheet">Cancel</button></div>';
+    },
+    /* One player, all time: what they won and lost in total, their best and worst night, and
+     * every night they played. */
+    standing: function (s) {
+      var b = Core.standings(data.games).filter(function (x) { return x.key === s.key; })[0];
+      if (!b) return '';
+      var best = b.games.reduce(function (a, x) { return x.net > a.net ? x : a; }), worst = b.games.reduce(function (a, x) { return x.net < a.net ? x : a; });
+      var stat = function (label, value, cls) { return '<div class="stat"><small>' + label + '</small><b' + (cls ? ' class="' + cls + '"' : '') + '>' + esc(value) + '</b></div>'; };
+      var nights = b.games.map(function (x) {
+        var when = new Date(x.createdAt), date = isNaN(when) ? '' : when.toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' });
+        return '<button class="row" data-act="open-game" data-id="' + esc(x.id) + '"><span class="row-name"><b>' + esc(x.name) + '</b><small>' + esc(date) + (x.won ? ' · won the night' : '') + '</small></span>' +
+          '<span class="net ' + netClass(x.net) + '">' + esc(netText(x.net, x.currency)) + '</span></button>';
+      }).join('');
+      return '<div class="sheet-head">' + avatar(b.name) + '<div><h2>' + esc(standName(b)) + '</h2><p class="sheet-note">' + plural(b.nights, 'night') + ' · won ' + b.wins + '</p></div>' +
+        '<span class="stand-net">' + netsHtml(b.net) + '</span></div>' +
+        '<div class="stats">' + stat('Won in total', sumsText(b.won)) + stat('Lost in total', sumsText(b.lost)) +
+        stat('Best night', netText(best.net, best.currency), netClass(best.net)) + stat('Worst night', netText(worst.net, worst.currency), netClass(worst.net)) + '</div>' +
+        '<div class="list nights">' + nights + '</div>' +
+        '<div class="sheet-actions"><button class="btn primary" data-act="close-sheet">Done</button></div>';
     },
     player: function (s) {
       var g = game(), p = g && playerOf(g, s.pid);
@@ -2142,6 +2170,7 @@
     'start-playing': function () { go('table'); toast('Game on'); },
 
     'open-game': function (el) { openGame(el.dataset.id); },
+    standing: function (el) { openSheet({ type: 'standing', key: el.dataset.key }); },
     seat: function (el) { if (!ui.dealing) openSheet({ type: 'player', pid: el.dataset.pid }); },
     /* The Rebuy button: the host says who; anyone else can only mean themselves. */
     'rebuy-start': function () {
