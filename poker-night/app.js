@@ -37,6 +37,7 @@
     spade: '<svg class="brand-mark" viewBox="0 0 20 22" aria-hidden="true"><path d="M10 0C7 4.600 1 7.400 1 12.600c0 2.900 2.200 5 4.900 5 1.300 0 2.400-.500 3.100-1.200-.300 2-1.100 3.700-2.400 5h6.800c-1.300-1.300-2.100-3-2.400-5 .700.700 1.800 1.200 3.100 1.200 2.700 0 4.900-2.100 4.900-5C19 7.400 13 4.600 10 0z"/></svg>',
     back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
     camera: '<svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l1.500-2h7L17 8h3v11H4z"/><circle cx="12" cy="13.200" r="3.400"/></svg>',
+    photos: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="5" width="17" height="14" rx="2.500"/><circle cx="9" cy="10" r="1.700"/><path d="M4 17.500l5-4.500 3.500 3 3-2.500 4.500 4"/></svg>',
     more: '<svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.800"/><circle cx="12" cy="12" r="1.800"/><circle cx="19" cy="12" r="1.800"/></svg>',
     play: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="4"/><path d="M12 3.500v3M12 17.500v3M3.500 12h3M17.500 12h3"/></svg>',
     friends: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.500" r="3.200"/><path d="M3 19.500c.500-3.300 2.900-5 6-5s5.500 1.700 6 5"/><circle cx="17" cy="9.500" r="2.500"/><path d="M17.500 14.500c2 .300 3.200 1.700 3.500 4"/></svg>',
@@ -1454,7 +1455,9 @@
       '<button class="icon-btn glass scan-close" data-act="scan-close" aria-label="Close the camera">&times;</button>' +
       '<div class="scan-top" aria-live="polite"><b id="scanTitle">Take a photo of your chips</b><small id="scanHint">From the side, level with the table, with every stack in the picture.</small></div>' +
       '<div class="scan-controls">' +
-      '<button class="scan-shutter" data-act="scan-shoot" aria-label="Take a photo" disabled></button>' +
+      // A photo already taken: the gallery, next to the shutter as in the phone's own camera.
+      '<div class="scan-row"><button class="scan-gallery" data-act="scan-gallery" aria-label="Choose a photo you already took"><span class="icon-btn glass">' + ICON.photos + '</span><small>Photos</small></button>' +
+      '<button class="scan-shutter" data-act="scan-shoot" aria-label="Take a photo" disabled></button></div>' +
       '<button class="felt-link" data-act="scan-photo" hidden>Use the phone’s camera instead</button>' +
       '<button class="felt-link" data-act="scan-close">' + esc(closeLabel || 'Type them in instead') + '</button></div>';
     document.body.appendChild(el);
@@ -1496,9 +1499,10 @@
     var done = scan.onShot;
     setTimeout(function () { closeScanner(); done(c); }, calm.matches ? 60 : 260);
   }
-  /* The phone's own camera, for when this page is not allowed to use it. */
-  function pickPhoto(onShot) {
-    var input = $('#chipPhoto');
+  /* The phone's own camera, for when this page is not allowed to use it; or, with gallery, a photo
+   * already taken. Either way the photo is counted just like one from the shutter. */
+  function pickPhoto(onShot, gallery) {
+    var input = $(gallery ? '#galleryPhoto' : '#chipPhoto');
     if (!input) return;
     photoTarget = onShot;
     input.value = '';
@@ -2182,6 +2186,7 @@
     'scan-shoot': scanShoot,
     'scan-close': closeScanner,
     'scan-photo': function () { var onShot = scan && scan.onShot; closeScanner(); pickPhoto(onShot); },
+    'scan-gallery': function () { var onShot = scan && scan.onShot; closeScanner(); pickPhoto(onShot, true); },
     'count-mode': function () { ui.count.mode = ui.count.mode === 'chips' ? 'amount' : 'chips'; ui.anim = 'fade'; render(); },
     'save-count': saveCount,
     'close-game': function () {
@@ -2324,7 +2329,7 @@
   /* A name typed in a sheet is sent when the field is left, not on every key. */
   document.addEventListener('change', function (e) {
     var el = e.target;
-    if (el.id === 'chipPhoto') return photoFromFile(el.files && el.files[0]);
+    if (el.id === 'chipPhoto' || el.id === 'galleryPhoto') return photoFromFile(el.files && el.files[0]);
     if (el.dataset.field === 'player-name' && el.value.trim()) act({ type: 'rename', pid: el.dataset.pid, name: el.value }).then(softRender);
   });
   document.addEventListener('focusout', function () {

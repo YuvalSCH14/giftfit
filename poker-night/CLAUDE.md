@@ -61,6 +61,10 @@ Claude Opus 5.5). All counts run at once, each limited to 16 seconds. A stack is
 of its three counts agree; anything else is shown with its picture in a "Check this stack" sheet,
 already included in the numbers. The player still taps Done.
 
+A photo already taken (v24, owner's request 30 Nov 2026): a Photos button left of the shutter, as
+in the phone's own camera, opens the gallery (`#galleryPhoto`, no `capture`); the chosen picture
+goes through the same scan as a shutter photo. No extra step for anyone who takes a new photo.
+
 v16 and v17 took three photos and compared stacks across them. Three looks at one photo are less
 independent than three photos, so they may agree on a wrong count more often. Not yet measured;
 if it shows up, add a second photo back rather than trusting one look.
@@ -91,7 +95,11 @@ all right, every stack 3 of 3, in 17.6 s. Before v21 the stack finder also boxed
 another player's chips at the photo's edge, which added a wrong 4th stack; `foreground()` in
 `api/photo.js` now drops boxes much narrower than the typical stack. Test accounts left on the live
 app by that check: scan_test_b799, scan_test_3c74, scan_test_074c (no friends; the app cannot
-delete accounts). Not yet
+delete accounts). Second live check (v23, 30 Nov 2026, scan_test_d62b, four photos of 2 to 8
+stacks): every count returned was right, but 8 of 22 stacks came back unread at the 16-second
+limit. Server logs showed no errors: a hard leaning stack took Claude 16 to 30 s per look, and the
+cut-outs, all sent at once, reached the server spread over 8 to 13 s (partly the test machine's
+network, maybe not a phone's). Not yet
 measured on real chips through a real phone camera. The owner tried the older on-phone scanner
 on real chips and it never finished, which is why this replaced it.
 
