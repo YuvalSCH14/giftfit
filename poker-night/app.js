@@ -878,10 +878,8 @@
           '<div class="count-total" id="countTotal"></div>' +
           (open ? '<button class="felt-link" data-act="count-mode">' + (c.mode === 'chips' ? 'Type the total instead' : 'Count chips instead') + '</button>' : ''),
         dock: !open ? '<button class="btn primary big" data-act="go" data-to="settle">See the results</button>'
-          : c.mode === 'chips' && canScan(g) ? '<div class="dock-row three"><button class="btn" data-act="count-photo"' + (busy ? ' disabled' : '') + '>' + ICON.camera + 'Scan</button>' +
-            // A photo already taken, straight from the gallery without opening the camera first.
-            '<button class="btn dock-photos" data-act="count-gallery" aria-label="Choose a photo you already took"' + (busy ? ' disabled' : '') + '>' + ICON.photos + '</button>' +
-            '<button class="btn primary big" data-act="save-count">Done</button></div>'
+          // One button besides Done (owner, 30 Nov 2026): Scan opens the camera, which has Photos beside the shutter.
+          : c.mode === 'chips' && canScan(g) ? '<div class="dock-row"><button class="btn" data-act="count-photo"' + (busy ? ' disabled' : '') + '>' + ICON.camera + 'Scan</button><button class="btn primary big" data-act="save-count">Done</button></div>'
             : '<button class="btn primary big" data-act="save-count">Done</button>',
       });
     },
@@ -1446,10 +1444,10 @@
     var info = g && scanStatus();
     return !!(info && info.allowed);
   }
-  /* The camera with a shutter. onShot gets the photo as a canvas. */
-  function openScanner(onShot, closeLabel) {
+  /* The camera with a shutter, and Photos beside it. onShot gets the photo as a canvas. It always
+   * opens; when the page can't use the camera it says so and offers the phone's own camera. */
+  function openScanner(onShot) {
     if (scan) return;
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return pickPhoto(onShot);
     var el = document.createElement('div');
     el.className = 'scan';
     el.setAttribute('role', 'dialog');
@@ -1461,10 +1459,16 @@
       // A photo already taken: the gallery, next to the shutter as in the phone's own camera.
       '<div class="scan-row"><button class="scan-gallery" data-act="scan-gallery" aria-label="Choose a photo you already took"><span class="icon-btn glass">' + ICON.photos + '</span><small>Photos</small></button>' +
       '<button class="scan-shutter" data-act="scan-shoot" aria-label="Take a photo" disabled></button></div>' +
-      '<button class="felt-link" data-act="scan-photo" hidden>Use the phone’s camera instead</button>' +
-      '<button class="felt-link" data-act="scan-close">' + esc(closeLabel || 'Type them in instead') + '</button></div>';
+      '<button class="felt-link" data-act="scan-photo" hidden>Use the phone’s camera instead</button></div>';
     document.body.appendChild(el);
     scan = { el: el, video: $('video', el), shot: null, onShot: onShot };
+    var noCamera = function () {
+      if (!scan || scan.el !== el) return;
+      $('#scanTitle', el).textContent = 'The camera isn’t available';
+      $('#scanHint', el).textContent = 'Allow the camera for this site, or use the phone’s own camera.';
+      $('[data-act="scan-photo"]', el).hidden = false;
+    };
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return noCamera();
     navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } }).then(function (stream) {
       if (!scan || scan.el !== el) return stream.getTracks().forEach(function (t) { t.stop(); }); // closed while the phone was asking
       scan.stream = stream;
@@ -1472,12 +1476,7 @@
       var play = scan.video.play();
       if (play && play.catch) play.catch(function () { /* silent autoplay is allowed; nothing to do */ });
       scan.video.addEventListener('loadeddata', function () { if (scan && scan.el === el) $('.scan-shutter', el).disabled = false; });
-    }, function () {
-      if (!scan || scan.el !== el) return;
-      $('#scanTitle', el).textContent = 'The camera isn’t available';
-      $('#scanHint', el).textContent = 'Allow the camera for this site, or use the phone’s own camera.';
-      $('[data-act="scan-photo"]', el).hidden = false;
-    });
+    }, noCamera);
   }
   function closeScanner() {
     if (!scan) return;
@@ -2172,15 +2171,10 @@
       if (!g || !ui.count || ui.scanJob) return;
       openScanner(countFromPhoto);
     },
-    'count-gallery': function () {
-      var g = game();
-      if (!g || !ui.count || ui.scanJob) return;
-      pickPhoto(countFromPhoto, true);
-    },
     'lab-scan': function (el) {
       var provider = el.dataset.provider;
       if (lab.busy) return;
-      openScanner(function (photo) { labScan(provider, photo); }, 'Cancel');
+      openScanner(function (photo) { labScan(provider, photo); });
     },
     'lab-again': function (el) { if (lab.photo) labScan(el.dataset.provider, lab.photo); },
     'lab-mark': function (el) {

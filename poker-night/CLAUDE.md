@@ -65,10 +65,12 @@ A photo already taken (v24, owner's request 30 Nov 2026): a Photos button left o
 in the phone's own camera, opens the gallery (`#galleryPhoto`, no `capture`); the chosen picture
 goes through the same scan as a shutter photo. No extra step for anyone who takes a new photo.
 
-v25 (owner, 30 Nov 2026: "the scan button opens the camera before asking about the gallery"): a
-small photos button sits between Scan and Done on the count screen and opens the gallery directly,
-without the camera. Not a question before the camera: that would add a tap for everyone who takes
-a new photo. The Photos button inside the camera stays.
+v26 (owner, 30 Nov 2026: "only one button besides Done; it always opens the camera, with the
+gallery on the side, and that's it"): v25's separate photos button on the count screen is gone. Scan
+always opens the camera screen, also when the page can't use the camera (it then says so and offers
+the phone's own camera, with Photos still beside the shutter). The camera screen has the shutter,
+Photos and the × to close; its bottom "Type them in instead" link went (the × does the same).
+Don't add more buttons to that dock.
 
 v16 and v17 took three photos and compared stacks across them. Three looks at one photo are less
 independent than three photos, so they may agree on a wrong count more often. Not yet measured;
