@@ -58,6 +58,12 @@ game.
 - Total points on the count screen (v29, owner's request 30 Nov 2026): at a table that reads its
   chips in points, the line under the count says "1,845 points · worth ₪92.25" before Done, typed or
   scanned. A table that reads its chips as cash keeps "Worth ₪92.25".
+- Exporting a night (v31, owner's request 30 Nov 2026): no new button. Share on the results screen
+  (reached from a night in Stats → Games) now sends a picture of the night (`resultsPicture`, drawn
+  on a canvas: name, date, buy-in, pot, everyone best first with in / out / net, who pays whom)
+  together with a fuller text (`resultsText`). A phone that can't share a file sends the text alone;
+  a computer saves the picture as a file and copies the text. Names are drawn apart from the arrow,
+  and the text has left-to-right marks round it, so "A → B" reads right with Hebrew names.
 - Rarely used things live in the menu or a sheet, not on the main screens.
 - Problems are shown where they are (the field that is wrong), not as a separate screen.
 - Plain words. No poker or software jargon where a normal word will do.
