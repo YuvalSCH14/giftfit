@@ -1815,18 +1815,130 @@
     g.lines.forEach(function (l) { lines.push('  ' + l.perPlayer + ' × ' + l.name + ' (' + chipLabel(l.value, values, cur, g.rate) + ')'); });
     return lines.join('\n');
   }
+  /* A night's summary, for the group chat: when, the stakes, how everyone did, who pays whom. */
+  function nightFacts(g) {
+    var r = Core.results(g), cur = g.currency, when = new Date(g.createdAt);
+    var date = isNaN(when) ? '' : when.toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' });
+    return {
+      r: r, cur: cur,
+      sub: (date ? date + ' · ' : '') + plural(g.players.length, 'player') + ' · ' + money(g.buyIn, cur) + ' buy-in · ' + money(r.pot, cur) + ' pot',
+      rows: r.rows.slice().sort(function (a, b) { return b.net - a.net; }),
+    };
+  }
   function resultsText(g) {
-    var r = Core.results(g), cur = g.currency, name = {};
+    var f = nightFacts(g), r = f.r, cur = f.cur, name = {};
     g.players.forEach(function (p) { name[p.pid] = p.name || 'Player'; });
-    var lines = ['♠ ' + g.name + ' — results', ''];
-    r.rows.slice().sort(function (a, b) { return b.net - a.net; }).forEach(function (x) {
-      lines.push(x.name + ': ' + netText(x.net, cur) + (x.buys ? ' (' + plural(x.buys, 'rebuy') + ')' : ''));
+    var lines = ['♠ ' + g.name, f.sub, ''];
+    f.rows.forEach(function (x, i) {
+      lines.push((i + 1) + '. ' + (x.name || 'Player') + ': ' + (x.filled ? netText(x.net, cur) : 'not counted yet') + (x.buys ? ' (' + plural(x.buys, 'rebuy') + ')' : ''));
     });
     if (r.payments.length) {
       lines.push('', 'Who pays whom:');
-      r.payments.forEach(function (x) { lines.push(name[x.from] + ' → ' + name[x.to] + ': ' + money(x.amount, cur)); });
+      // The marks around the arrow keep "A → B" in that order when both names are written right to left.
+      r.payments.forEach(function (x) { lines.push(name[x.from] + ' \u200e→\u200e ' + name[x.to] + ': ' + money(x.amount, cur)); });
     }
     return lines.join('\n');
+  }
+  /* The same summary as a picture: resolves with a PNG blob, or null if this browser can't draw it. */
+  function resultsPicture(g) {
+    var f = nightFacts(g), r = f.r, cur = f.cur, name = {};
+    g.players.forEach(function (p) { name[p.pid] = p.name || 'Player'; });
+    var css = getComputedStyle(document.documentElement);
+    var display = css.getPropertyValue('--display').trim() || 'Georgia, serif', bodyFont = css.getPropertyValue('--body').trim() || 'sans-serif';
+    var W = 1080, PAD = 64, IN = 44, ROW = 118, PAY = 92, HEAD = 96;
+    var cardA = IN + f.rows.length * ROW + IN - 20;
+    var cardB = r.payments.length ? HEAD + r.payments.length * PAY + IN - 16 : 0;
+    var top = 372, H = top + cardA + (cardB ? 36 + cardB : 0) + PAD;
+    var c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    var x = c.getContext('2d');
+    if (!x) return Promise.resolve(null);
+    var text = function (t, px, y, font, color, align) { x.font = font; x.fillStyle = color; x.textAlign = align || 'left'; x.fillText(t, px, y); };
+    /* Text that has to fit in max pixels: cut short with an ellipsis. */
+    var fit = function (t, font, max) {
+      x.font = font;
+      if (x.measureText(t).width <= max) return t;
+      while (t.length > 1 && x.measureText(t + '…').width > max) t = t.slice(0, -1);
+      return t.trim() + '…';
+    };
+    var card = function (y, h) {
+      x.fillStyle = '#f8f4ea';
+      x.beginPath();
+      if (x.roundRect) x.roundRect(PAD, y, W - 2 * PAD, h, 40); else x.rect(PAD, y, W - 2 * PAD, h);
+      x.fill();
+    };
+    var rule = function (y) { x.fillStyle = '#ddd5c3'; x.fillRect(PAD + IN, y, W - 2 * (PAD + IN), 2); };
+    var shade = x.createLinearGradient(0, 0, 0, H);
+    shade.addColorStop(0, '#23583f'); shade.addColorStop(0.45, '#18402f'); shade.addColorStop(1, '#0e271d');
+    x.fillStyle = shade;
+    x.fillRect(0, 0, W, H);
+    x.textBaseline = 'alphabetic';
+    text('♠  P O K E R   N I G H T', PAD, 112, '600 30px ' + bodyFont, 'rgba(244, 239, 226, 0.76)');
+    var size = 84, title = g.name || 'Poker night';
+    for (x.font = '700 ' + size + 'px ' + display; size > 52 && x.measureText(title).width > W - 2 * PAD; x.font = '700 ' + size + 'px ' + display) size -= 4;
+    text(fit(title, '700 ' + size + 'px ' + display, W - 2 * PAD), PAD, 232, '700 ' + size + 'px ' + display, '#f4efe2');
+    text(fit(f.sub, '500 36px ' + bodyFont, W - 2 * PAD), PAD, 306, '500 36px ' + bodyFont, 'rgba(244, 239, 226, 0.76)');
+    // Everyone, best first: what they put in and ended with, and what that made their night.
+    card(top, cardA);
+    var right = W - PAD - IN, y = top + IN;
+    f.rows.forEach(function (row, i) {
+      if (i) rule(y - 10);
+      var net = !row.filled ? 'not counted' : netText(row.net, cur), netFont = (row.filled && row.net ? '700 46px ' + display : '600 34px ' + bodyFont);
+      text(net, right, y + 62, netFont, !row.filled || !row.net ? '#5d5749' : row.net > 0 ? '#1c6e47' : '#b3302a', 'right');
+      var room = right - x.measureText(net).width - 40 - (PAD + IN + 64);
+      text(String(i + 1), PAD + IN + 18, y + 60, '600 34px ' + display, '#8a8272', 'center');
+      text(fit(row.name || 'Player', '600 40px ' + bodyFont, room), PAD + IN + 64, y + 44, '600 40px ' + bodyFont, '#1c1a16');
+      text(fit('in ' + money(row.paid, cur) + (row.filled ? ' · out ' + money(row.out, cur) : '') + (row.buys ? ' · ' + plural(row.buys, 'rebuy') : ''), '500 29px ' + bodyFont, room),
+        PAD + IN + 64, y + 86, '500 29px ' + bodyFont, '#5d5749');
+      y += ROW;
+    });
+    if (cardB) {
+      var by = top + cardA + 36;
+      card(by, cardB);
+      text('Who pays whom', PAD + IN, by + 64, '700 40px ' + display, '#1c1a16');
+      y = by + HEAD;
+      r.payments.forEach(function (p) {
+        rule(y - 6);
+        var amount = money(p.amount, cur);
+        text(amount, right, y + 56, '700 40px ' + display, '#1c1a16', 'right');
+        // The two names are drawn apart, so the arrow keeps pointing at who is paid whatever
+        // direction their names are written in.
+        var font = '500 38px ' + bodyFont, room = right - x.measureText(amount).width - 40 - (PAD + IN), gap = 70;
+        var from = fit(name[p.from], font, (room - gap) / 2), fromW = x.measureText(from).width;
+        text(from, PAD + IN, y + 54, font, '#1c1a16');
+        text('→', PAD + IN + fromW + gap / 2, y + 54, font, '#5d5749', 'center');
+        text(fit(name[p.to], font, room - gap - fromW), PAD + IN + fromW + gap, y + 54, font, '#1c1a16');
+        y += PAY;
+      });
+    }
+    return new Promise(function (resolve) {
+      try { c.toBlob(function (blob) { resolve(blob); }, 'image/png'); } catch (e) { resolve(null); }
+    });
+  }
+  /* Share on the results screen: the picture with the text on a phone that can send both, the
+   * text alone on one that can't. On a computer the picture is saved as a file and the text copied. */
+  function shareResults(g) {
+    if (!g) return;
+    var words = resultsText(g), touch = window.matchMedia('(pointer: coarse)').matches;
+    var fonts = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+    fonts.then(function () { return resultsPicture(g); }).then(null, function () { return null; }).then(function (blob) {
+      if (!blob) return shareText(words);
+      var file = null, fileName = (g.name || 'poker-night').replace(/[^\w֐-׿-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() + '.png';
+      try { file = new File([blob], fileName || 'poker-night.png', { type: 'image/png' }); } catch (e) { file = null; }
+      if (touch) {
+        if (!file || !navigator.share || !navigator.canShare || !navigator.canShare({ files: [file] })) return shareText(words);
+        return navigator.share({ files: [file], text: words }).catch(function (err) {
+          if (!err || err.name !== 'AbortError') shareText(words);
+        });
+      }
+      var url = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = url; a.download = fileName || 'poker-night.png';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+      copyText(words);
+    });
   }
 
   /* ── Things people can do ────────────────── */
@@ -2304,7 +2416,7 @@
     },
     'roll-name': function () { var input = $('#gameName'); if (input) input.value = rollName(input.value); },
     'share-setup': function () { shareText(setupText(game())); },
-    'share-results': function () { shareText(resultsText(game())); },
+    'share-results': function () { shareResults(game()); },
     'share-game': function () {
       var g = game();
       shareText('Join “' + g.name + '” on Poker Night: ' + appUrl() + '?g=' + g.id + '&c=' + g.code);
