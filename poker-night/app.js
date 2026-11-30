@@ -389,6 +389,16 @@
   }
   function chipLabel(value, values, cur, rate) { return chipText(value, values, cur, rate) + (rate > 1 ? ' pts' : ''); }
   function gameValues(g) { return g.lines.map(function (l) { return l.value; }); }
+  /* Colours handed out (a host can set one to 0 after the game is made). */
+  function inPlay(g) { return g.lines.filter(function (l) { return l.perPlayer > 0; }); }
+  /* What a stack says it is: "400 points for ₪20", or "Worth $20 each". Points follow the chips,
+   * so after the host changes the split it may be, say, 410 points for the same ₪20. */
+  function stackWorthText(g, lines) {
+    var cur = g.currency;
+    if (!g.rate) return 'Worth ' + esc(money(g.buyIn, cur)) + ' each';
+    var face = (lines || g.lines).reduce(function (a, l) { return a + l.perPlayer * l.value; }, 0);
+    return fmtPoints((face * g.rate) / 100) + ' points for ' + esc(money(g.buyIn, cur));
+  }
 
   /* ── Setting up a new game ───────────────── */
   function selFriends() {
@@ -789,9 +799,10 @@
       var step = function (title, sub) {
         return '<div class="todo-step" style="--n:' + n + '"><i>' + (++n) + '</i><span><b>' + title + '</b><small>' + sub + '</small></span></div>';
       };
-      var worth = g.rate ? fmtPoints((g.buyIn * g.rate) / 100) + ' points for ' + esc(money(g.buyIn, cur)) : 'Worth ' + esc(money(g.buyIn, cur)) + ' each';
+      var worth = stackWorthText(g);
+      var change = isHost(g) && g.status === 'play' ? '<button class="felt-link" data-act="edit-split">Change the chips</button>' : '';
       var body = '<h1>Get the table ready</h1>' + step('Give each player ' + total + ' chips', worth) +
-        '<div class="grow center">' + pilesHtml(g.lines, cur, g.rate) + '</div><div class="todo">' +
+        '<div class="grow center">' + pilesHtml(inPlay(g), cur, g.rate) + change + '</div><div class="todo">' +
         (info.reserve ? step('Keep ' + plural(info.reserve, 'spare stack') + ' ready', 'For anyone who buys back in')
           : step('Put the other chips away', 'Bring them out if someone buys back in')) +
         step('Blinds start at ' + esc(chipText(g.smallBlind, values, cur, g.rate)) + ' and ' + esc(chipText(g.bigBlind, values, cur, g.rate)), 'Small blind, then big blind') +
@@ -1105,11 +1116,32 @@
       if (!g) return '';
       var cur = g.currency, values = gameValues(g);
       var total = g.lines.reduce(function (a, l) { return a + l.perPlayer; }, 0);
-      return '<h2>Each player gets ' + total + ' chips</h2><p class="sheet-note">' + esc(money(g.buyIn, cur)) + ' buy-in' + (g.rate ? ' = ' + fmtPoints((g.buyIn * g.rate) / 100) + ' points' : '') +
+      return '<h2>Each player gets ' + total + ' chips</h2><p class="sheet-note">' + (g.rate ? stackWorthText(g) : esc(money(g.buyIn, cur)) + ' buy-in') +
         ' · blinds start at ' + esc(chipText(g.smallBlind, values, cur, g.rate)) + ' and ' + esc(chipText(g.bigBlind, values, cur, g.rate)) + '</p>' +
-        '<div class="list">' + g.lines.map(function (l) {
+        '<div class="list">' + inPlay(g).map(function (l) {
           return '<div class="row"><span class="chip sm" style="' + chipStyle(l.color) + '"></span><span class="row-name"><b>' + l.perPlayer + ' × ' + esc(l.name) + '</b></span><span class="amt">' + esc(chipLabel(l.value, values, cur, g.rate)) + '</span></div>';
-        }).join('') + '</div><div class="sheet-actions"><button class="btn" data-act="share-setup">Share</button><button class="btn primary" data-act="close-sheet">Done</button></div>';
+        }).join('') + '</div><div class="sheet-actions"><button class="btn" data-act="share-setup">Share</button>' +
+        (isHost(g) && g.status === 'play' ? '<button class="btn" data-act="edit-split">Change</button>' : '') +
+        '<button class="btn primary" data-act="close-sheet">Done</button></div>';
+    },
+    /* The host changes how many chips of each colour a player gets. Values and the buy-in stay;
+     * the points in a stack follow the chips. */
+    split: function () {
+      var g = game(), d = ui.split;
+      if (!g || !d || d.id !== g.id) return '';
+      var cur = g.currency, values = gameValues(g);
+      var draft = g.lines.map(function (l) { return Object.assign({}, l, { perPlayer: d.per[l.id] || 0 }); });
+      var total = draft.reduce(function (a, l) { return a + l.perPlayer; }, 0);
+      var rows = draft.map(function (l) {
+        return '<div class="split-row"><span class="chip sm" style="' + chipStyle(l.color) + '"></span><span class="row-name"><b>' + esc(l.name) + '</b><small>' + esc(chipLabel(l.value, values, cur, g.rate)) + ' each</small></span>' +
+          '<div class="stepper"><button data-act="split-step" data-id="' + esc(l.id) + '" data-by="-1" aria-label="One fewer ' + esc(l.name) + '"' + (l.perPlayer > 0 ? '' : ' disabled') + '>&minus;</button>' +
+          '<output aria-label="' + esc(l.name) + ' per player">' + l.perPlayer + '</output>' +
+          '<button data-act="split-step" data-id="' + esc(l.id) + '" data-by="1" aria-label="One more ' + esc(l.name) + '"' + (l.perPlayer < 200 ? '' : ' disabled') + '>+</button></div></div>';
+      }).join('');
+      var note = !total ? '<p class="sheet-note warn">Give each player at least one chip.</p>'
+        : '<p class="sheet-note">' + plural(total, 'chip') + ' each · ' + stackWorthText(g, draft) + (g.rate ? '' : '. Chips are worth their share of the buy-in at cash-out.') + '</p>';
+      return '<h2>Chips for each player</h2>' + '<div class="split-list">' + rows + '</div>' + note +
+        '<div class="sheet-actions"><button class="btn" data-act="close-sheet">Cancel</button><button class="btn primary" data-act="split-save"' + (total ? '' : ' disabled') + '>Save</button></div>';
     },
     /* The host says who bought back in. */
     rebuy: function () {
@@ -1372,12 +1404,12 @@
     var g = game(), c = ui.count;
     if (!g || !c) return NaN;
     if (c.mode === 'amount') return parseMoney(c.amount);
-    var any = false, out = 0;
+    var any = false, counts = {};
     g.lines.forEach(function (l) {
       var raw = String(c.counts[l.id] || '').trim();
-      if (/^\d+$/.test(raw)) { any = true; out += parseInt(raw, 10) * l.value; }
+      if (/^\d+$/.test(raw)) { any = true; counts[l.id] = parseInt(raw, 10); }
     });
-    return any ? out : NaN;
+    return any ? Core.chipsWorth(g, counts) : NaN;
   }
   function updateCountTotal() {
     var g = game(), el = $('#countTotal');
@@ -1986,6 +2018,32 @@
       prefs.manual.per[c.id] = Math.max(0, Math.min(manualMax(c), (prefs.manual.per[c.id] || 0) + Number(el.dataset.by)));
       ui.manualKeep = c.id; // a fix should not undo the colour just changed
       changed();
+    },
+    'edit-split': function () {
+      var g = game();
+      if (!g) return;
+      ui.split = { id: g.id, per: {} };
+      g.lines.forEach(function (l) { ui.split.per[l.id] = l.perPlayer; });
+      openSheet({ type: 'split' });
+    },
+    'split-step': function (el) {
+      if (!ui.split) return;
+      var n = (ui.split.per[el.dataset.id] || 0) + Number(el.dataset.by);
+      ui.split.per[el.dataset.id] = Math.max(0, Math.min(200, n));
+      render();
+    },
+    'split-save': function () {
+      var d = ui.split;
+      if (!d || ui.busy) return;
+      ui.busy = true;
+      act({ type: 'split', per: d.per }).then(function (g) {
+        ui.busy = false;
+        if (!g) return render();
+        ui.split = null;
+        closeSheet();
+        render();
+        toast('Each player now gets ' + plural(g.lines.reduce(function (a, l) { return a + l.perPlayer; }, 0), 'chip'));
+      });
     },
     'manual-set': function (el) { prefs.manual.per[el.dataset.id] = Math.max(0, parseInt(el.dataset.value, 10) || 0); changed(); },
     'manual-buyin': function (el) { prefs.buyIn = amountText(parseInt(el.dataset.value, 10) || 0); changed(); },

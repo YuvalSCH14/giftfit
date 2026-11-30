@@ -151,14 +151,37 @@
   /* ── Counting out ────────────────────────────
    * Pure: give it a game, get back what everyone paid in, ends with, and owes.
    */
+  /* What one stack's chips add up to at their face values. It equals the buy-in unless the host
+   * changed how many chips of a colour a player gets after the game was made (the 'split' action);
+   * then the buy-in still buys one stack, and chips are worth their share of it. */
+  function stackWorth(game) { return game.lines.reduce(function (a, l) { return a + l.perPlayer * l.value; }, 0); }
+  function faceTotal(game, counts) { return game.lines.reduce(function (a, l) { return a + (parseInt(counts[l.id], 10) || 0) * l.value; }, 0); }
+  /* Chips counted, in money. */
+  function chipsWorth(game, counts) {
+    var raw = faceTotal(game, counts), sw = stackWorth(game);
+    return sw > 0 && sw !== game.buyIn ? Math.round((raw * game.buyIn) / sw) : raw;
+  }
+
   function results(game) {
-    var buy = game.buyIn;
+    var buy = game.buyIn, sw = stackWorth(game), scaled = sw > 0 && sw !== buy;
+    // With a changed split, each count is converted at buy-in per stack. The leftover cents of that
+    // conversion go to the largest remainders, so the chips still add up to the pot to the cent.
+    var share = {};
+    if (scaled) {
+      var parts = game.players.filter(function (p) { return p.counts; }).map(function (p) {
+        var exact = (faceTotal(game, p.counts) * buy) / sw;
+        return { pid: p.pid, base: Math.floor(exact), frac: exact - Math.floor(exact), raw: faceTotal(game, p.counts) };
+      });
+      var target = Math.round((parts.reduce(function (a, x) { return a + x.raw; }, 0) * buy) / sw);
+      var extra = target - parts.reduce(function (a, x) { return a + x.base; }, 0);
+      parts.slice().sort(function (a, b) { return b.frac - a.frac; }).forEach(function (x, i) { share[x.pid] = x.base + (i < extra ? 1 : 0); });
+    }
     var rows = game.players.map(function (p) {
       var paid = buy * (1 + (p.rebuys || 0));
       var filled = false, out = 0;
       if (p.counts) {
         filled = true;
-        game.lines.forEach(function (l) { out += (p.counts[l.id] || 0) * l.value; });
+        out = scaled ? share[p.pid] : faceTotal(game, p.counts);
       } else if (p.amount != null) {
         filled = true;
         out = p.amount;
@@ -497,6 +520,19 @@
           await saveMeta(meta);
           break;
         }
+        case 'split': { // the host changes how many chips of each colour a player gets; the buy-in stays
+          needHost(); needOpen();
+          var per = body.per && typeof body.per === 'object' ? body.per : {};
+          var lines = meta.lines.map(function (l) {
+            var n = per[l.id] == null ? l.perPlayer : int(per[l.id]);
+            if (!(n >= 0 && n <= 200)) fail(400, 'bad_split', 'Up to 200 chips of a colour.');
+            return Object.assign({}, l, { perPlayer: n });
+          });
+          if (!lines.some(function (l) { return l.perPlayer > 0; })) fail(400, 'bad_split', 'Give each player at least one chip.');
+          meta.lines = lines;
+          await saveMeta(meta);
+          break;
+        }
         case 'name':
           needHost();
           meta.name = str(body.name, 40) || meta.name;
@@ -558,5 +594,5 @@
     return { handle: handle };
   }
 
-  return { createCore: createCore, MemoryStore: MemoryStore, results: results, K: K, MAX_PLAYERS: MAX_PLAYERS, CURRENCIES: CURRENCIES, str: str };
+  return { createCore: createCore, MemoryStore: MemoryStore, results: results, chipsWorth: chipsWorth, stackWorth: stackWorth, K: K, MAX_PLAYERS: MAX_PLAYERS, CURRENCIES: CURRENCIES, str: str };
 });

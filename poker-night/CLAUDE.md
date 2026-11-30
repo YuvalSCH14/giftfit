@@ -33,6 +33,11 @@ game.
   is exactly the buy-in, keeping the automatic split's ranking of which colour is worth more. When
   a split can't make the buy-in, the one-tap fix is the smallest change to another colour, else
   the nearest buy-in that works. The choice is remembered for the next game (`prefs.manual`).
+- After the game is made (v23, owner's request 30 Nov 2026): "Change the chips" on Get the table
+  ready (and Change in the chips sheet) lets the host set chips per colour freely. Values and the
+  buy-in stay; the points in a stack follow the chips (owner chose this: "410 points for ₪20").
+  Cash-out converts chips at buy-in per stack (`chipsWorth` / `results` in `core.js`), sharing out
+  leftover cents so a full table still adds up to the pot exactly. Host only, while in play.
 - Rarely used things live in the menu or a sheet, not on the main screens.
 - Problems are shown where they are (the field that is wrong), not as a separate screen.
 - Plain words. No poker or software jargon where a normal word will do.

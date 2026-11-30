@@ -241,3 +241,36 @@ test('a chip set is saved with the account and only its owner sees it', async ()
   assert.equal((await t.call('a', 'POST', 'box', { chips: [] })).code, 'bad_box');
   assert.equal((await t.call('a', 'POST', 'box', { chips: new Array(13).fill({ name: 'x' }) })).code, 'bad_box');
 });
+
+// LINES is a $20 stack: 10 × 10c, 12 × 25c, 6 × $1, 5 × $2.
+test('the host can change the chips per player; the buy-in stays and chips are worth their share', async () => {
+  const t = await threeFriends();
+  const game = await t.call('a', 'POST', 'games', newGame({ friendIds: ['b'], guests: ['Yoni'] }));
+  const act = (uid, body) => t.call(uid, 'POST', 'games/' + game.id + '/act', body);
+  assert.equal((await act('b', { type: 'split', per: { c0: 12 } })).code, 'host_only');
+  assert.equal((await act('a', { type: 'split', per: { c0: 0, c1: 0, c2: 0, c3: 0 } })).code, 'bad_split');
+  // Two more White (10c each): a stack is now 2020c of face value, still bought for 2000c.
+  const g = await act('a', { type: 'split', per: { c0: 12 } });
+  assert.deepEqual(g.lines.map((l) => l.perPlayer), [12, 12, 6, 5]);
+  assert.equal(g.buyIn, 2000);
+  assert.equal(Core.stackWorth(g), 2020);
+  assert.equal(Core.chipsWorth(g, { c0: 12, c1: 12, c2: 6, c3: 5 }), 2000); // a full stack is the buy-in
+
+  // Everyone cashes out; the chips on the table are three full stacks, moved around.
+  const guest = g.players.find((p) => !p.userId).pid;
+  await act('a', { type: 'count', pid: 'a', counts: { c0: 20, c1: 13, c2: 9, c3: 6 } });
+  await act('a', { type: 'count', pid: 'b', counts: { c0: 9, c1: 12, c2: 5, c3: 5 } });
+  const done = await act('a', { type: 'count', pid: guest, counts: { c0: 7, c1: 11, c2: 4, c3: 4 } });
+  const r = Core.results(done);
+  assert.equal(r.done, true);
+  assert.equal(r.diff, 0); // still adds up to the pot to the cent
+  assert.equal(r.rows.reduce((a, x) => a + x.net, 0), 0);
+  assert.deepEqual(r.offs, []);
+});
+
+test('an unchanged split works exactly as before', async () => {
+  const t = await threeFriends();
+  const game = await t.call('a', 'POST', 'games', newGame({ guests: ['Yoni'] }));
+  assert.equal(Core.stackWorth(game), 2000);
+  assert.equal(Core.chipsWorth(game, { c0: 3, c1: 1, c3: 2 }), 30 + 25 + 400);
+});
