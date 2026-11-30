@@ -43,6 +43,8 @@ const FIND_SYSTEM = [
   'chip\'s face down to where the bottom chip meets the table, and its full width.',
   'A single chip lying flat on the table is a stack of one. Ignore everything that is not a',
   'chip: cards, glasses, phones, hands, the edge of the table.',
+  'Only the stacks the photo is about, in the foreground. Leave out chips further back that belong',
+  'to other players, and stacks cut off by the edge of the photo.',
   'Give each box in pixels of the image as sent, origin at the top left. List the stacks from',
   'left to right.',
 ].join('\n');
@@ -191,7 +193,10 @@ async function askGemini(ctx, what, spec) {
     fail(502, 'photo_failed', FAILED);
   }
   if (!res.ok) {
-    console.error('Photo ' + what + ': Gemini answered ' + res.status, JSON.stringify((reply && reply.error) || reply).slice(0, 600));
+    const detail = JSON.stringify((reply && reply.error) || reply);
+    console.error('Photo ' + what + ': Gemini answered ' + res.status, detail.slice(0, 600));
+    // A key without billing is on Google's free tier, which does not include every model.
+    if (res.status === 429 && /free_tier/i.test(detail)) fail(503, 'gemini_billing', 'Gemini needs billing turned on for its API key: Google’s free tier doesn’t include this model.');
     fail(res.status === 429 ? 429 : 502, 'photo_failed', FAILED);
   }
   const c = reply && reply.candidates && reply.candidates[0];
@@ -233,6 +238,19 @@ async function status(ctx) {
   return { status: 200, body: { allowed: !!env.ANTHROPIC_API_KEY, claude: !!env.ANTHROPIC_API_KEY, gemini: !!env.GEMINI_API_KEY, geminiModel: String(env.GEMINI_MODEL || GEMINI_MODEL) } };
 }
 
+/* Chips on the table in front of the camera are all about as wide as each other. A box much
+ * narrower than the typical one is chips further back or a stack cut off by the edge of the photo
+ * (a real photo had two 30-pixel slivers of someone else's stacks next to 300-pixel stacks), and
+ * counting it would add chips that are not the player's. */
+function foreground(boxes) {
+  if (boxes.length < 2) return boxes;
+  const widths = boxes.map((b) => b.right - b.left).sort((a, b) => a - b);
+  const typical = widths[Math.floor((widths.length - 1) / 2)];
+  const widest = widths[widths.length - 1];
+  const keep = boxes.filter((b) => b.right - b.left >= 0.45 * Math.max(typical, widest * 0.6));
+  return keep.length ? keep : boxes;
+}
+
 /* body: { image, type, width, height, gameId } — where the stacks are, in pixels of the image. */
 async function find(ctx) {
   const { body, fail } = ctx;
@@ -248,8 +266,8 @@ async function find(ctx) {
     const b = Array.isArray(s && s.box_2d) ? s.box_2d.map(Number) : [];
     return { top: b[0] * h / 1000, left: b[1] * w / 1000, bottom: b[2] * h / 1000, right: b[3] * w / 1000 };
   });
-  const stacks = boxes.slice(0, 24).map((s) => ({ left: clamp(s.left, w), top: clamp(s.top, h), right: clamp(s.right, w), bottom: clamp(s.bottom, h) }))
-    .filter((s) => s.right - s.left > 4 && s.bottom - s.top > 2).sort((a, b) => (a.left + a.right) - (b.left + b.right));
+  const stacks = foreground(boxes.slice(0, 24).map((s) => ({ left: clamp(s.left, w), top: clamp(s.top, h), right: clamp(s.right, w), bottom: clamp(s.bottom, h) }))
+    .filter((s) => s.right - s.left > 4 && s.bottom - s.top > 2)).sort((a, b) => (a.left + a.right) - (b.left + b.right));
   return { status: 200, body: { photo_ok: !!result.photo_ok, advice: String(result.advice || ''), stacks, usage } };
 }
 
@@ -282,4 +300,4 @@ async function count(ctx) {
   };
 }
 
-module.exports = { find, count, status, MODEL, _test: { geminiSchema, geminiJson, setClient: (c) => { client = c; } } };
+module.exports = { find, count, status, MODEL, _test: { geminiSchema, geminiJson, foreground, setClient: (c) => { client = c; } } };

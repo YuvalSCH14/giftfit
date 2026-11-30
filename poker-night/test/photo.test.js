@@ -92,3 +92,20 @@ test('Claude is still the default, with the same request as before', async () =>
   assert.deepStrictEqual(r.body.stacks, [{ left: 1, top: 2, right: 30, bottom: 40 }]);
   assert.strictEqual(r.body.usage.provider, 'claude');
 });
+
+test('slivers at the edge and chips far back are left out, real stacks kept', () => {
+  const box = (left, right, top = 400, bottom = 800) => ({ left, right, top, bottom });
+  // The boxes Claude gave for a real photo: three stacks, then two slivers of someone else's chips at the edge.
+  const real = [box(174, 508), box(454, 731), box(706, 996), box(1143, 1176, 463, 540), box(1151, 1176, 470, 592)];
+  assert.deepStrictEqual(Photo._test.foreground(real), real.slice(0, 3));
+  // A short stack is still a stack: only width matters.
+  const short = [box(100, 400), box(450, 740, 760, 800)];
+  assert.deepStrictEqual(Photo._test.foreground(short), short);
+  // One box, or all of them small: nothing to compare against, keep them.
+  assert.deepStrictEqual(Photo._test.foreground([box(0, 20)]), [box(0, 20)]);
+});
+
+test('a Gemini key on the free tier says billing is needed', async () => {
+  stubFetch({ error: { code: 429, message: 'Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_input_token_count, limit: 0' } }, 429);
+  await assert.rejects(Photo.find(ctx({ provider: 'gemini', image: IMAGE, width: 10, height: 10 })), { status: 503, code: 'gemini_billing', message: /billing/ });
+});
