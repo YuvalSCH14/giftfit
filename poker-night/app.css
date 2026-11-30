@@ -740,3 +740,11 @@ button.row:active { background: var(--card-inset); }
 .lab-dock { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .lab-dock .btn { min-height: 54px; border-radius: 14px; display: flex; align-items: center; justify-content: center; gap: 8px; }
 .lab-note { text-align: center; }
+
+/* ── The host's own split (Options sheet) ── */
+.split-list { display: grid; margin: 2px 0 4px; }
+.split-row { display: flex; align-items: center; gap: 10px; min-height: 54px; border-bottom: 1px solid var(--rule); }
+.split-row:last-child { border-bottom: 0; }
+.split-row .row-name { flex: 1 1 auto; min-width: 0; display: grid; }
+.split-row .row-name small { font-size: 13px; color: var(--ink-3); }
+.split-row .stepper output { min-width: 40px; font-weight: 700; font-variant-numeric: tabular-nums; }

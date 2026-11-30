@@ -154,6 +154,7 @@
       v: 2, signedIn: false, currency: localCurrency(), chips: presetChips(300), buyIn: '20', reserve: 2, style: 'classic',
       display: 'cash', pick: 0, showWorth: false, boxOk: false, mine: null, set: '', boxAt: 0, boxDirty: false, tipDismissed: false, friendIds: [], count: 6,
       name: rollName(), pending: null,
+      manual: { on: false, per: {}, order: [] }, // the host's own split: chips per player by chip id; order = cheapest colour first
     };
   }
   function loadPrefs() {
@@ -197,6 +198,12 @@
     s.boxDirty = !!s.boxDirty; s.boxAt = Number(s.boxAt) || 0;
     delete s.custom; delete s.boxOk;
     if (!s.pending || typeof s.pending !== 'object') s.pending = null;
+    var manual = saved.manual && typeof saved.manual === 'object' ? saved.manual : {}, per = {};
+    Object.keys(manual.per && typeof manual.per === 'object' ? manual.per : {}).forEach(function (id) {
+      var n = parseInt(manual.per[id], 10);
+      if (n > 0) per[id] = Math.min(200, n);
+    });
+    s.manual = { on: !!manual.on, per: per, order: Array.isArray(manual.order) ? manual.order.filter(function (x) { return typeof x === 'string'; }) : [] };
     return s;
   }
   function savePrefs() {
@@ -402,7 +409,16 @@
    * numbers printed on them: the numbers stay, and the app decides how many points a buy-in gets. */
   function compute() {
     var ask = { players: playerCount(), buyIn: parseMoney(prefs.buyIn), reserve: prefs.reserve, style: prefs.style };
-    if (numbersOn()) {
+    if (prefs.manual.on) { // the host's own split: the app only works out what each colour is worth
+      ask.numbers = numbersOn();
+      var order = prefs.manual.order || [];
+      ask.keep = ui.manualKeep;
+      ask.chips = prefs.chips.map(function (c, i) {
+        var at = order.indexOf(c.id);
+        return { id: c.id, count: chipCount(c), per: prefs.manual.per[c.id] || 0, face: ask.numbers ? parseMoney(c.lock) || 0 : 0, rank: at >= 0 ? at : order.length + i };
+      });
+      solved = Solver.solveCounts(ask);
+    } else if (numbersOn()) {
       ask.chips = prefs.chips.map(function (c) { return { id: c.id, count: chipCount(c), face: parseMoney(c.lock) || 0 }; });
       solved = Solver.solveNumbers(ask);
     } else {
@@ -412,6 +428,10 @@
     if (prefs.pick >= solved.options.length) prefs.pick = 0;
   }
   function option() { return solved.options[prefs.pick] || solved.options[0] || null; }
+  /* Most chips of a colour each player can have in the host's own split: every stack, including
+   * the ones kept aside, has to come out of the box. */
+  function manualMax(c) { return Math.min(200, Math.floor(chipCount(c) / (playerCount() + prefs.reserve))); }
+  function amountText(cents) { return (cents / 100).toFixed(cents % 100 ? 2 : 0); }
   /* Setting up a game is three questions: which chips, how many people, how much. The game is
    * created on the last one, and only then does the app say what to do with the chips (brief). */
   function steps() { return ['box', 'players', 'buyin']; }
@@ -538,6 +558,28 @@
         body = 'There aren’t enough chips for ' + playerCount() + ' players at this buy-in. The most this set can do is ' + p.maxPlayers + '.';
         action = { act: 'edit-box', label: 'Change the chip set' };
         break;
+      case 'manual-empty':
+        title = 'Your split is empty';
+        body = 'Your own split gives each player no chips.';
+        action = { act: 'sheet', sheet: 'options', label: 'Choose the chips' };
+        break;
+      case 'manual-short':
+        title = 'Not enough ' + chipName(p.id);
+        body = 'There are only enough ' + chipName(p.id) + ' for ' + p.max + ' each with ' + playerCount() + ' players' + (prefs.reserve ? ' and ' + plural(prefs.reserve, 'stack') + ' aside' : '') + '.';
+        action = p.max > 0 ? { act: 'manual-set', id: p.id, value: p.max, label: 'Give ' + p.max + ' each' } : { act: 'manual-set', id: p.id, value: 0, label: 'Leave ' + chipName(p.id) + ' out' };
+        break;
+      case 'manual-no-values':
+        title = 'Your split can’t make this buy-in';
+        body = 'No round chip values add up to exactly ' + money(parseMoney(prefs.buyIn), prefs.currency) + ' with your split.';
+        // Keeping the buy-in matters more to the table than one colour's count.
+        action = p.tweak ? { act: 'manual-set', id: p.tweak.id, value: p.tweak.per, label: 'Give ' + p.tweak.per + ' ' + chipName(p.tweak.id) + ' each' }
+          : p.near ? { act: 'manual-buyin', value: p.near, label: 'Make it ' + money(p.near, prefs.currency) } : { act: 'sheet', sheet: 'options', label: 'Change the split' };
+        break;
+      case 'manual-numbers':
+        title = 'Your split can’t make this buy-in';
+        body = 'Your split is ' + fmtNumber(p.points, 0) + ' points a stack, which isn’t a whole number of points per ' + prefs.currency + '1 at this buy-in.';
+        action = p.near ? { act: 'manual-buyin', value: p.near, label: 'Make it ' + money(p.near, prefs.currency) } : { act: 'sheet', sheet: 'options', label: 'Change the split' };
+        break;
       default:
         title = 'That buy-in is awkward';
         body = 'No sensible chip values add up to that exactly. Try a rounder amount.';
@@ -546,6 +588,12 @@
     return { title: title, body: body, action: action };
   }
 
+  /* The one tap that fixes a problem, as a button. */
+  function actionButton(a, cls) {
+    if (!a) return '';
+    return '<button class="' + cls + '" data-act="' + a.act + '"' + (a.value != null ? ' data-value="' + a.value + '"' : '') +
+      (a.id ? ' data-id="' + esc(a.id) + '"' : '') + (a.sheet ? ' data-sheet="' + a.sheet + '"' : '') + '>' + esc(a.label) + '</button>';
+  }
   /* Under the buy-in: what each player will get, or why these chips, players and amount don't
    * work together, with the one tap that fixes it. Nothing is said until an amount is typed. */
   function fitHtml() {
@@ -553,11 +601,34 @@
     compute();
     if (solved.problem) {
       var p = problemInfo(solved.problem), a = p.action;
-      return '<span class="warn">' + esc(p.body) + '</span>' +
-        (a ? '<button class="felt-link" data-act="' + a.act + '"' + (a.value != null ? ' data-value="' + a.value + '"' : '') + '>' + esc(a.label) + '</button>' : '');
+      return '<span class="warn">' + esc(p.body) + '</span>' + actionButton(a, 'felt-link');
     }
     var opt = option(), cur = prefs.currency, values = opt.lines.map(function (l) { return l.value; });
-    return 'Each player gets <b>' + opt.chipsPerPlayer + ' chips</b> · blinds <b>' + esc(chipText(opt.smallBlind, values, cur, opt.rate)) + '</b> and <b>' + esc(chipText(opt.bigBlind, values, cur, opt.rate)) + '</b>';
+    return (prefs.manual.on ? 'Your split: ' : 'Each player gets ') + '<b>' + opt.chipsPerPlayer + ' chips</b> · blinds <b>' + esc(chipText(opt.smallBlind, values, cur, opt.rate)) + '</b> and <b>' + esc(chipText(opt.bigBlind, values, cur, opt.rate)) + '</b>';
+  }
+  /* The host's own split, in the Options sheet: a stepper per colour, what each colour comes out
+   * worth, and whether it works. */
+  function manualHtml(opt) {
+    var cur = prefs.currency, values = opt ? opt.lines.map(function (l) { return l.value; }) : [];
+    var rows = prefs.chips.filter(function (c) { return chipCount(c) > 0; }).map(function (c) {
+      var n = prefs.manual.per[c.id] || 0, max = manualMax(c), line = opt && opt.lines.filter(function (l) { return l.id === c.id; })[0];
+      var name = chipName(c.id);
+      return '<div class="split-row"><span class="chip sm" style="' + chipStyle(c.color) + '"></span><span class="row-name"><b>' + esc(name) + '</b>' +
+        '<small>' + (line ? esc(chipLabel(line.value, values, cur, opt.rate)) + ' each' : n ? '' : 'Not used') + '</small></span>' +
+        '<div class="stepper"><button data-act="manual-step" data-id="' + esc(c.id) + '" data-by="-1" aria-label="One fewer ' + esc(name) + '"' + (n > 0 ? '' : ' disabled') + '>&minus;</button>' +
+        '<output aria-label="' + esc(name) + ' per player">' + n + '</output>' +
+        '<button data-act="manual-step" data-id="' + esc(c.id) + '" data-by="1" aria-label="One more ' + esc(name) + '"' + (n < max ? '' : ' disabled') + '>+</button></div></div>';
+    }).join('');
+    var status;
+    if (!(parseMoney(prefs.buyIn) > 0)) status = '<p class="sheet-note">Type a buy-in to see what each colour is worth.</p>';
+    else if (solved.problem) {
+      var p = problemInfo(solved.problem);
+      status = '<p class="sheet-note warn">' + esc(p.body) + '</p>' + (p.action && p.action.act !== 'sheet' ? actionButton(p.action, 'btn small') : '');
+    } else {
+      status = '<p class="sheet-note">' + opt.chipsPerPlayer + ' chips each, worth ' + esc(money(parseMoney(prefs.buyIn), cur)) +
+        ' · blinds ' + esc(chipText(opt.smallBlind, values, cur, opt.rate) + ' / ' + chipText(opt.bigBlind, values, cur, opt.rate)) + '</p>';
+    }
+    return '<div class="split-list">' + rows + '</div>' + status;
   }
   function canCreate() { return parseMoney(prefs.buyIn) > 0 && !solved.problem && !!option(); }
   function updateFit() {
@@ -565,7 +636,8 @@
     if (!line) return;
     line.innerHTML = fitHtml();
     var ok = canCreate();
-    $$('#buyNext, #buyOptions').forEach(function (b) { b.disabled = !ok; });
+    $$('#buyNext').forEach(function (b) { b.disabled = !ok; });
+    $$('#buyOptions').forEach(function (b) { b.disabled = !(parseMoney(prefs.buyIn) > 0 && (ok || prefs.manual.on)); });
   }
   function gameCard(g) {
     var r = Core.results(g);
@@ -642,7 +714,7 @@
     },
 
     buyin: function () {
-      var cents = parseMoney(prefs.buyIn), fit = fitHtml(), ok = canCreate() && !ui.busy;
+      var cents = parseMoney(prefs.buyIn), fit = fitHtml(), ok = canCreate() && !ui.busy, tune = cents > 0 && (ok || prefs.manual.on);
       var quick = [5, 10, 20, 50, 100].map(function (v) {
         return '<button data-act="quick-buy" data-buy="' + v + '" class="' + (cents === v * 100 ? 'on' : '') + '">' + esc(prefs.currency) + v + '</button>';
       }).join('');
@@ -654,7 +726,7 @@
           }).join('') + '</select><input id="buyIn" type="text" inputmode="decimal" autocomplete="off" value="' + esc(prefs.buyIn) + '" aria-label="Buy-in"></div>' +
           '<div class="quick" id="quickBuy" role="group" aria-label="Common buy-ins">' + quick + '</div>' +
           '<p class="fit-line" id="fitLine" aria-live="polite">' + fit + '</p><div class="grow two"></div>',
-        dock: '<div class="dock-row"><button class="btn" data-act="sheet" data-sheet="options" id="buyOptions"' + (ok ? '' : ' disabled') + '>Options</button>' +
+        dock: '<div class="dock-row"><button class="btn" data-act="sheet" data-sheet="options" id="buyOptions"' + (tune ? '' : ' disabled') + '>Options</button>' +
           '<button class="btn primary big" data-act="start-game"' + (ok ? '' : ' disabled') + ' id="buyNext">Create game</button></div>',
       });
     },
@@ -995,18 +1067,22 @@
     },
     /* Everything that tunes the split, kept out of the way. */
     options: function () {
-      var opt = option(), cur = prefs.currency;
-      if (!opt || solved.problem) return '';
+      var opt = solved.problem ? null : option(), cur = prefs.currency, manual = prefs.manual.on;
+      if (!opt && !manual) return '';
       var pace = [['deep', 'Long'], ['classic', 'Normal'], ['fast', 'Quick']].map(function (p) {
         return '<button role="radio" data-act="pace" data-style="' + p[0] + '" aria-checked="' + (prefs.style === p[0]) + '">' + p[1] + '</button>';
       }).join('');
       var html = '<h2>Options</h2><div class="sheet-line"><span>Game length</span><div class="segmented small" role="radiogroup">' + pace + '</div></div>' +
         '<div class="sheet-line"><span>Stacks kept aside for rebuys</span><div class="stepper"><button data-act="reserve" data-by="-1" aria-label="Keep one fewer aside">&minus;</button><output>' + prefs.reserve + '</output><button data-act="reserve" data-by="1" aria-label="Keep one more aside">+</button></div></div>';
-      if (!opt.rate && ratio(opt.lines.map(function (l) { return l.value; })) > 1) {
+      html += '<div class="sheet-line"><span>Chips per player</span><div class="segmented small" role="radiogroup">' +
+        '<button role="radio" data-act="split-mode" data-value="auto" aria-checked="' + !manual + '">Automatic</button>' +
+        '<button role="radio" data-act="split-mode" data-value="manual" aria-checked="' + manual + '">My own</button></div></div>';
+      if (manual) html += manualHtml(opt);
+      if (opt && !opt.rate && ratio(opt.lines.map(function (l) { return l.value; })) > 1) {
         html += '<div class="sheet-line"><span>Show chip values as</span><div class="segmented small" role="radiogroup"><button role="radio" data-act="display" data-display="cash" aria-checked="' + (prefs.display !== 'points') + '">Cash</button>' +
           '<button role="radio" data-act="display" data-display="points" aria-checked="' + (prefs.display === 'points') + '">Points</button></div></div>';
       }
-      if (solved.options.length > 1) {
+      if (!manual && solved.options.length > 1) {
         html += '<p class="sheet-label">' + (opt.rate ? 'How many points a buy-in gets' : 'Other ways to split the chips') + '</p><div class="options">' + solved.options.map(function (o, i) {
           var v = o.lines.map(function (l) { return l.value; });
           var title = o.rate ? fmtPoints(o.points) + (o.rate > 1 ? ' points' : ' ' + esc(cur)) : TAGS[o.tag];
@@ -1888,6 +1964,31 @@
     },
     'quick-buy': function (el) { prefs.buyIn = el.dataset.buy; changed(); },
     pace: function (el) { prefs.style = el.dataset.style; changed(); },
+    /* Automatic split or the host's own. The own split starts from the automatic one. */
+    'split-mode': function (el) {
+      var manual = el.dataset.value === 'manual';
+      if (manual && !prefs.manual.on) {
+        prefs.manual.on = false;
+        compute();
+        var opt = solved.problem ? null : option();
+        if (opt) { // start from the automatic split, and keep its idea of which colour is worth more
+          prefs.manual.per = {};
+          opt.lines.forEach(function (l) { prefs.manual.per[l.id] = l.perPlayer; });
+          prefs.manual.order = opt.lines.slice().sort(function (a, b) { return a.value - b.value; }).map(function (l) { return l.id; });
+        }
+      }
+      prefs.manual.on = manual;
+      changed();
+    },
+    'manual-step': function (el) {
+      var c = chipById(el.dataset.id);
+      if (!c) return;
+      prefs.manual.per[c.id] = Math.max(0, Math.min(manualMax(c), (prefs.manual.per[c.id] || 0) + Number(el.dataset.by)));
+      ui.manualKeep = c.id; // a fix should not undo the colour just changed
+      changed();
+    },
+    'manual-set': function (el) { prefs.manual.per[el.dataset.id] = Math.max(0, parseInt(el.dataset.value, 10) || 0); changed(); },
+    'manual-buyin': function (el) { prefs.buyIn = amountText(parseInt(el.dataset.value, 10) || 0); changed(); },
     'pick-set': function (el) {
       prefs.chips = presetChips(el.dataset.set); // plain chips, no numbers; your own set stays saved
       prefs.showWorth = false;

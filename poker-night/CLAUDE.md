@@ -27,6 +27,12 @@ game.
   ready": numbered do-this steps, then "Start playing"). Don't put instructions before that.
 - If the chips, players and buy-in don't work together, the line under the buy-in says so, with
   the one tap that fixes it. There is no separate problem screen.
+- The host's own split (v22, owner's request 30 Nov 2026): in the buy-in step's Options sheet,
+  "Chips per player: Automatic | My own". My own shows a stepper per colour, starting from the
+  automatic split; the app still picks the chip values (`solveCounts` in `solver.js`) so a stack
+  is exactly the buy-in, keeping the automatic split's ranking of which colour is worth more. When
+  a split can't make the buy-in, the one-tap fix is the smallest change to another colour, else
+  the nearest buy-in that works. The choice is remembered for the next game (`prefs.manual`).
 - Rarely used things live in the menu or a sheet, not on the main screens.
 - Problems are shown where they are (the field that is wrong), not as a separate screen.
 - Plain words. No poker or software jargon where a normal word will do.

@@ -90,3 +90,78 @@ test('the version on the home screen and the offline cache agree', () => {
   const cache = /VERSION = 'poker-night-v([^']+)'/.exec(fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8'))[1];
   assert.equal(shown, cache);
 });
+
+// ── The host's own split ──
+const plain = (rows) => rows.map(([id, count, per]) => ({ id, count, per }));
+
+test('own split: round values that make the buy-in, fewest chips worth most', () => {
+  const r = Solver.solveCounts({ chips: plain([['red', 300, 20], ['green', 100, 8], ['black', 50, 3]]), players: 6, buyIn: 2000, reserve: 0 });
+  assert.equal(r.problem, null);
+  const o = r.options[0];
+  assert.equal(stackValue(o), 2000);
+  assert.deepEqual(o.lines.map((l) => [l.id, l.perPlayer]), [['red', 20], ['green', 8], ['black', 3]]);
+  assert.ok(o.lines[0].value < o.lines[1].value && o.lines[1].value < o.lines[2].value);
+  assert.equal(o.smallBlind, o.lines[0].value);
+  assert.equal(o.chipsPerPlayer, 31);
+  assert.equal(o.tag, 'manual');
+});
+
+test('own split: a colour left at 0 is not used', () => {
+  const r = Solver.solveCounts({ chips: plain([['white', 300, 0], ['red', 300, 20], ['blue', 100, 10]]), players: 4, buyIn: 1000 });
+  assert.equal(r.problem, null);
+  assert.deepEqual(r.options[0].lines.map((l) => l.id), ['red', 'blue']);
+  assert.deepEqual(r.options[0].unused, ['white']);
+  assert.equal(stackValue(r.options[0]), 1000);
+});
+
+test('own split: too many of a colour for the players and stacks kept aside', () => {
+  const r = Solver.solveCounts({ chips: plain([['red', 100, 13], ['blue', 100, 5]]), players: 6, buyIn: 2000, reserve: 2 });
+  assert.equal(r.problem.code, 'manual-short');
+  assert.equal(r.problem.id, 'red');
+  assert.equal(r.problem.max, 12); // 100 chips / 8 stacks
+});
+
+test('own split: no round values fit, so the nearest buy-in that does is offered', () => {
+  const r = Solver.solveCounts({ chips: plain([['red', 300, 7], ['green', 100, 3]]), players: 6, buyIn: 2000 });
+  assert.equal(r.problem.code, 'manual-no-values');
+  const again = Solver.solveCounts({ chips: plain([['red', 300, 7], ['green', 100, 3]]), players: 6, buyIn: r.problem.near });
+  assert.equal(again.problem, null); // and the offered buy-in really works
+  assert.equal(stackValue(again.options[0]), r.problem.near);
+});
+
+test('own split: nothing chosen is a problem, not an empty game', () => {
+  assert.equal(Solver.solveCounts({ chips: plain([['red', 300, 0]]), players: 6, buyIn: 2000 }).problem.code, 'manual-empty');
+});
+
+test('own split with numbered chips keeps the numbers and finds the rate', () => {
+  const chips = [{ id: 'r', count: 100, per: 10, face: 500 }, { id: 'b', count: 100, per: 6, face: 2500 }];
+  const r = Solver.solveCounts({ chips, players: 6, buyIn: 2000, numbers: true });
+  assert.equal(r.problem, null);
+  const o = r.options[0];
+  assert.equal(stackValue(o), 2000);
+  for (const l of o.lines) assert.equal(l.value * o.rate, chips.find((c) => c.id === l.id).face);
+  assert.equal(o.points, 200);
+  const off = Solver.solveCounts({ chips: [{ id: 'r', count: 100, per: 10, face: 500 }, { id: 'b', count: 100, per: 5, face: 2500 }], players: 6, buyIn: 2000, numbers: true });
+  assert.equal(off.problem.code, 'manual-numbers'); // 175 points can't cost exactly 20 at a whole rate
+  assert.ok(off.problem.near > 0);
+});
+
+test('own split: what the solver returns is a game the server accepts', async () => {
+  const r = Solver.solveCounts({ chips: plain([['red', 300, 20], ['green', 100, 8], ['black', 50, 3]]), players: 2, buyIn: 2000 });
+  const store = new Core.MemoryStore();
+  const core = Core.createCore({ store, rid: (n) => 'x'.repeat(n) });
+  await store.cmd('SET', Core.K.user('u1'), JSON.stringify({ id: 'u1', username: 'host', name: 'Host' }));
+  const res = await core.handle('u1', 'POST', 'games', { buyIn: 2000, guests: ['Dana'], lines: r.options[0].lines.map((l) => ({ name: l.id, color: '#888888', value: l.value, perPlayer: l.perPlayer })) });
+  assert.equal(res.status, 200);
+  const g = res.body;
+  assert.deepEqual(g.lines.map((l) => l.perPlayer), [20, 8, 3]);
+  assert.equal(g.smallBlind, r.options[0].smallBlind);
+});
+
+test('own split keeps the given ranking even when counts do not follow value', () => {
+  // The automatic $20 split: 10 White at 10c, 12 Red at 25c, 6 Blue at $1, 5 Green at $2.
+  const chips = [['white', 300, 10, 0], ['red', 300, 12, 1], ['blue', 100, 6, 2], ['green', 100, 5, 3]].map(([id, count, per, rank]) => ({ id, count, per, rank }));
+  const r = Solver.solveCounts({ chips, players: 6, buyIn: 2000 });
+  assert.equal(r.problem, null);
+  assert.deepEqual(r.options[0].lines.map((l) => [l.id, l.value]), [['white', 10], ['red', 25], ['blue', 100], ['green', 200]]);
+});

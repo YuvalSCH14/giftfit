@@ -464,7 +464,144 @@
     return fail('numbers-no-fit');
   }
 
-  var api = { solve: solve, solveNumbers: solveNumbers, settle: settle, pointsRatio: pointsRatio };
+  /* ── The host's own split ──────────────────
+   * The host says how many chips of each colour a player gets; this finds what each colour is
+   * worth so that one stack is exactly the buy-in. Plain chips get round values (1, 2, 5, 10, 20,
+   * 25, 50 …), the colour handed out least being worth most. Chips with numbers keep their numbers
+   * and only the points per unit of money is worked out. */
+  var MAX_MANUAL = 200; // chips of one colour per player, the same cap the server has
+
+  /* Every way to give the counts (lowest value first) rising round values; visit(values, sum). */
+  function valueSets(counts, top, visit) {
+    var pool = ladder(1, top), m = counts.length, pick = [];
+    (function walk(from, j, sum) {
+      if (j === m) return visit(pick.slice(), sum);
+      for (var i = from; i <= pool.length - (m - j); i++) {
+        pick.push(pool[i]);
+        walk(i + 1, j + 1, sum + counts[j] * pool[i]);
+        pick.pop();
+      }
+    })(0, 0, 0);
+  }
+
+  /* How natural a set of values feels: blinds near the depth the game length asks for, and each
+   * colour 2 to 5 times the one below it. Higher is better. */
+  function valueScore(values, buyIn, style) {
+    var want = TARGET_DEPTH[style] || 100, depth = buyIn / (values[0] * 2);
+    var s = -Math.abs(Math.log(depth / want));
+    for (var j = 1; j < values.length; j++) {
+      var r = values[j] / values[j - 1];
+      if (r > 5) s -= 0.6 * Math.log(r / 5);
+    }
+    return s;
+  }
+
+  function solveCounts(input) {
+    input = input || {};
+    var chips = (Array.isArray(input.chips) ? input.chips : []).map(function (c, i) {
+      var rank = Number(c.rank);
+      return { id: c.id, count: Math.floor(Number(c.count)) || 0, per: Math.floor(Number(c.per)) || 0, face: Math.round(Number(c.face)) || 0, at: i, rank: isFinite(rank) && c.rank != null ? rank : null };
+    });
+    var players = Math.floor(Number(input.players));
+    var buyIn = Math.round(Number(input.buyIn));
+    var reserve = Math.max(0, Math.floor(Number(input.reserve)) || 0);
+    var style = TARGET_DEPTH[input.style] ? input.style : 'classic';
+    var fail = function (code, extra) { return { options: [], problem: Object.assign({ code: code }, extra || {}) }; };
+    if (!(players >= 2)) return fail('few-players');
+    if (!(buyIn > 0)) return fail('buy-in');
+    var used = chips.filter(function (c) { return c.per > 0; });
+    if (!used.length) return fail('manual-empty');
+    var stacks = players + reserve;
+    for (var i = 0; i < used.length; i++) {
+      var c = used[i], most = Math.min(MAX_MANUAL, Math.floor(c.count / stacks));
+      if (c.per > most) return fail('manual-short', { id: c.id, max: most, per: c.per });
+    }
+    var values, extra = {};
+    if (input.numbers) {
+      var seen = {};
+      for (i = 0; i < used.length; i++) {
+        if (!(used[i].face > 0)) return fail('missing-number');
+        if (seen[used[i].face]) return fail('duplicate-number');
+        seen[used[i].face] = true;
+      }
+      used.sort(function (a, b) { return a.face - b.face; });
+      // A stack holds sum(per × number) points; it must cost exactly the buy-in at a whole rate.
+      var faces = used.reduce(function (a, x) { return a + x.per * x.face; }, 0);
+      var rate = faces / buyIn;
+      if (!(rate >= 1 && rate === Math.floor(rate) && used.every(function (x) { return x.face % rate === 0; }))) {
+        // The buy-ins this split does make: one per whole rate that every number divides by.
+        var g = used.reduce(function (a, x) { return gcd(a, x.face); }, 0), closest = 0;
+        for (var k = 1; k <= g; k++) {
+          if (g % k || faces % k) continue;
+          var amount = faces / k;
+          if (!closest || Math.abs(amount - buyIn) < Math.abs(closest - buyIn)) closest = amount;
+        }
+        return fail('manual-numbers', { points: faces / 100, near: closest });
+      }
+      values = used.map(function (x) { return x.face / rate; });
+      extra = { rate: rate, points: (buyIn * rate) / 100 };
+    } else {
+      // Which colour is worth more than which: the ranking given (the automatic split's), else the
+      // colour handed out least is worth most. Equal counts keep the chip set's order.
+      var byPer = used.slice().sort(function (a, b) { return b.per - a.per || a.at - b.at; });
+      var ranked = used.every(function (x) { return x.rank != null; })
+        ? used.slice().sort(function (a, b) { return a.rank - b.rank || a.at - b.at; }) : null;
+      var orders = ranked ? [ranked, byPer] : [byPer];
+      var best = null, near = null, round = buyIn % 100 === 0 ? 100 : buyIn % 25 === 0 ? 25 : 1;
+      // Values that step up 2 to 5 times are what a person would pick; only those are suggested.
+      var sensible = function (v) { for (var j = 1; j < v.length; j++) { var r = v[j] / v[j - 1]; if (r < 2 || r > 5) return false; } return true; };
+      for (var o = 0; o < orders.length && !best; o++) {
+        valueSets(orders[o].map(function (x) { return x.per; }), buyIn * 2, function (v, sum) {
+          if (sum === buyIn) {
+            var sc = valueScore(v, buyIn, style);
+            if (!best || sc > best.score) best = { values: v, score: sc, order: orders[o] };
+          } else if (o === 0 && sum % round === 0 && sum <= buyIn * 2 && sensible(v)) {
+            var gap = Math.abs(sum - buyIn);
+            if (!near || gap < near.gap || (gap === near.gap && sum < near.sum)) near = { gap: gap, sum: sum };
+          }
+        });
+      }
+      if (!best) {
+        // The one-tap fixes: the nearest buy-in this split makes, and the smallest change to one
+        // colour (not the one the host just set) that makes this buy-in.
+        var tweak = null;
+        if (!input.noTweak) {
+          for (var step = 1; step <= 5 && !tweak; step++) {
+            for (var t = 0; t < used.length && !tweak; t++) {
+              if (used[t].id === input.keep) continue;
+              [-step, step].forEach(function (d) {
+                if (tweak) return;
+                var per = used[t].per + d;
+                if (per < 0 || per > Math.min(MAX_MANUAL, Math.floor(used[t].count / stacks))) return;
+                var trial = chips.map(function (x) { return x.id === used[t].id ? Object.assign({}, x, { per: per }) : x; });
+                var r = solveCounts(Object.assign({}, input, { chips: trial, noTweak: true }));
+                if (!r.problem) tweak = { id: used[t].id, per: per };
+              });
+            }
+          }
+        }
+        return fail('manual-no-values', { near: near ? near.sum : 0, tweak: tweak });
+      }
+      used = best.order;
+      values = best.values;
+    }
+    var rebuys = Infinity;
+    var lines = used.map(function (x, j) {
+      var leftover = x.count - x.per * players;
+      rebuys = Math.min(rebuys, Math.floor(leftover / x.per));
+      return { id: x.id, value: values[j], perPlayer: x.per, leftover: leftover };
+    });
+    var option = Object.assign({
+      lines: lines,
+      unused: chips.filter(function (x) { return !(x.per > 0); }).map(function (x) { return x.id; }),
+      smallBlind: values[0], bigBlind: values[0] * 2, depth: buyIn / (values[0] * 2),
+      chipsPerPlayer: used.reduce(function (a, x) { return a + x.per; }, 0),
+      rebuysCovered: rebuys, score: 100, tag: 'manual',
+    }, extra);
+    return { options: [option], problem: null };
+  }
+
+  var api = { solve: solve, solveNumbers: solveNumbers, solveCounts: solveCounts, settle: settle, pointsRatio: pointsRatio };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PokerSolver = api;
 })(typeof window !== 'undefined' ? window : globalThis);
