@@ -38,6 +38,8 @@ Without step 2 the site still works, but only the no-account way.
 - `core.js` – the rules: friends, shared games, who may change what, counting out. Runs on the
   server and, for no-account play, in the page.
 - `api/index.js` – the server: sign-up, login, sessions, then hands over to `core.js`.
+- `api/photo.js` – counting chips from a photo, with Claude (`ANTHROPIC_API_KEY`) or, in the scan
+  test, Gemini (`GEMINI_API_KEY`, optional `GEMINI_MODEL`).
 - `dev-server.js` – local development only. `test/` – tests for `core.js`.
 - `sw.js`, `manifest.webmanifest`, `icons/` – install and offline support. Bump `VERSION` in
   `sw.js` when a file is added or removed.

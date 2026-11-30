@@ -54,6 +54,16 @@ v16 and v17 took three photos and compared stacks across them. Three looks at on
 independent than three photos, so they may agree on a wrong count more often. Not yet measured;
 if it shows up, add a second photo back rather than trusting one look.
 
+Scan test (v20, test version, owner's request 30 Nov 2026): a fourth tab, "Test", has two scan
+buttons, Claude and Gemini. Both run the same pipeline as a cash-out scan (`scanPhoto` in `app.js`)
+with `provider` sent to `/api/photo/*`, but without the 16-second limit per stack (60 s), and show
+the seconds from photo to count. The player marks each count Right or Wrong; a scoreboard per
+model adds them up. Results stay on the phone (`pokernight.lab`). It counts the colours of the game
+in play (else the last game, else the chip set). Gemini needs `GEMINI_API_KEY` in Vercel and uses
+`gemini-4-argon` unless `GEMINI_MODEL` says otherwise; Gemini is asked for boxes in its own 0-1000
+format. Remove the tab (`'lab'` in `TABS`, `screens.lab`, the `lab-*` actions and styles) when the
+test is over.
+
 The owner's rule for this feature: what matters is how long the player is busy (a few seconds),
 not what happens behind it. A wrong count that claims to be sure is the one unacceptable outcome.
 

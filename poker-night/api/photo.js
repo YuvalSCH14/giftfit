@@ -7,6 +7,9 @@
  *
  * Who may use it: anyone signed in, in any game. It costs money per photo, so daily caps apply,
  * per account and for everyone together. Needs ANTHROPIC_API_KEY.
+ *
+ * Test version: a request with provider "gemini" goes to Google's Gemini instead (GEMINI_API_KEY,
+ * model GEMINI_MODEL or gemini-4-argon), with the same prompts, so the two can be compared.
  */
 'use strict';
 
@@ -14,6 +17,9 @@ const MODEL = 'claude-opus-5-5';
 const PER_USER = 500;   // requests a day, one account
 const GLOBAL = 3000;    // requests a day, everyone together
 const MAX_IMAGE = 4.5 * 1024 * 1024; // base64 characters
+const GEMINI_MODEL = 'gemini-4-argon';
+const FAILED = 'Couldn’t count that photo right now. Type the numbers in instead.';
+const DECLINED = 'Couldn’t count that photo. Type the numbers in instead.';
 
 const COUNT_SYSTEM = [
   'You count poker chips in photos for a home poker app. People rely on your numbers to settle',
@@ -79,6 +85,51 @@ const FIND_SCHEMA = {
   },
 };
 
+// Gemini is trained to give boxes as [ymin, xmin, ymax, xmax] on a 0–1000 scale, so it is asked
+// for that rather than pixels; find() turns them into pixels.
+const FIND_SYSTEM_GEMINI = FIND_SYSTEM.replace(
+  'Give each box in pixels of the image as sent, origin at the top left.',
+  'Give each box as box_2d: [ymin, xmin, ymax, xmax], each from 0 to 1000 across the image, origin at the top left.');
+const FIND_SCHEMA_GEMINI = {
+  type: 'object', additionalProperties: false, required: ['stacks', 'photo_ok', 'advice'],
+  properties: {
+    photo_ok: FIND_SCHEMA.properties.photo_ok,
+    advice: FIND_SCHEMA.properties.advice,
+    stacks: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false, required: ['box_2d'],
+        properties: { box_2d: { type: 'array', description: '[ymin, xmin, ymax, xmax], 0 to 1000', items: { type: 'integer' } } },
+      },
+    },
+  },
+};
+
+/* Gemini reads a select subset of OpenAPI 3.0: upper-case types and no additionalProperties. */
+function geminiSchema(s) {
+  if (!s || typeof s !== 'object') return s;
+  const out = {};
+  if (s.type) out.type = String(s.type).toUpperCase();
+  if (s.description) out.description = s.description;
+  if (s.enum) { out.type = 'STRING'; out.format = 'enum'; out.enum = s.enum.slice(); }
+  if (s.items) out.items = geminiSchema(s.items);
+  if (s.properties) {
+    out.properties = {};
+    Object.keys(s.properties).forEach((k) => { out.properties[k] = geminiSchema(s.properties[k]); });
+    out.propertyOrdering = Object.keys(s.properties);
+  }
+  if (s.required) out.required = s.required.slice();
+  return out;
+}
+
+/* The JSON in a Gemini reply: its text parts that are not thinking, without a ``` fence if any. */
+function geminiJson(reply) {
+  const c = reply && reply.candidates && reply.candidates[0];
+  const text = ((c && c.content && c.content.parts) || []).filter((p) => !p.thought && typeof p.text === 'string')
+    .map((p) => p.text).join('').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  return JSON.parse(text);
+}
+
 let client = null;
 function claude() {
   if (!client) {
@@ -94,35 +145,92 @@ function imageOf(body, fail) {
   const data = typeof body.image === 'string' ? body.image.replace(/^data:[^,]*,/, '') : '';
   const type = ['image/jpeg', 'image/png', 'image/webp'].indexOf(body.type) >= 0 ? body.type : 'image/jpeg';
   if (!data || data.length > MAX_IMAGE || !/^[A-Za-z0-9+/=]+$/.test(data)) fail(400, 'bad_image', 'That photo couldn’t be read.');
-  return { type: 'image', source: { type: 'base64', media_type: type, data } };
+  return { type, data };
 }
 
-async function ask(ctx, what, request) {
-  const { userId, fail, limit } = ctx;
-  if (!ctx.env.ANTHROPIC_API_KEY) fail(503, 'photo_off', 'Counting from a photo isn’t set up on this server.');
+/* spec: { system, image: { type, data }, text, schema, effort: 'low' | 'high' } */
+async function askClaude(ctx, what, spec) {
+  const { fail } = ctx;
+  let response;
+  try {
+    response = await claude().beta.messages.create({
+      model: MODEL, max_tokens: 16000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+      output_config: { effort: spec.effort, format: { type: 'json_schema', schema: spec.schema } },
+      system: spec.system,
+      messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: spec.image.type, data: spec.image.data } }, { type: 'text', text: spec.text }] }],
+    });
+  } catch (error) {
+    console.error('Photo ' + what + ': Claude request failed', error && error.status, error && error.message);
+    fail(error && error.status === 429 ? 429 : 502, 'photo_failed', FAILED);
+  }
+  if (response.stop_reason === 'refusal') fail(422, 'photo_declined', DECLINED);
+  let result;
+  try { result = JSON.parse((response.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('')); } catch (e) { fail(502, 'photo_failed', FAILED); }
+  const u = response.usage || {};
+  return { result, usage: { model: response.model, input_tokens: u.input_tokens || 0, output_tokens: u.output_tokens || 0 } };
+}
+
+async function askGemini(ctx, what, spec) {
+  const { env, fail } = ctx;
+  const model = String(env.GEMINI_MODEL || GEMINI_MODEL).replace(/[^A-Za-z0-9._-]/g, '');
+  let res, reply;
+  try {
+    res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: spec.system }] },
+        contents: [{ role: 'user', parts: [{ inlineData: { mimeType: spec.image.type, data: spec.image.data } }, { text: spec.text }] }],
+        generationConfig: { responseMimeType: 'application/json', responseSchema: geminiSchema(spec.schema), thinkingConfig: { thinkingLevel: spec.effort.toUpperCase() } },
+      }),
+      signal: AbortSignal.timeout(90 * 1000),
+    });
+    reply = await res.json().catch(() => null);
+  } catch (error) {
+    console.error('Photo ' + what + ': Gemini request failed', error && error.name, error && error.message);
+    fail(502, 'photo_failed', FAILED);
+  }
+  if (!res.ok) {
+    console.error('Photo ' + what + ': Gemini answered ' + res.status, JSON.stringify((reply && reply.error) || reply).slice(0, 600));
+    fail(res.status === 429 ? 429 : 502, 'photo_failed', FAILED);
+  }
+  const c = reply && reply.candidates && reply.candidates[0];
+  const blocked = reply && reply.promptFeedback && reply.promptFeedback.blockReason;
+  if (blocked || !c || (c.finishReason && c.finishReason !== 'STOP')) {
+    console.error('Photo ' + what + ': Gemini stopped', blocked || (c && c.finishReason) || 'no answer');
+    fail(blocked || /SAFETY|BLOCKLIST|PROHIBITED|SPII/.test((c && c.finishReason) || '') ? 422 : 502, blocked ? 'photo_declined' : 'photo_failed', blocked ? DECLINED : FAILED);
+  }
+  let result;
+  try { result = geminiJson(reply); } catch (e) {
+    console.error('Photo ' + what + ': Gemini reply was not JSON', JSON.stringify(c.content).slice(0, 600));
+    fail(502, 'photo_failed', FAILED);
+  }
+  const u = reply.usageMetadata || {};
+  return { result, usage: { model: reply.modelVersion || model, input_tokens: u.promptTokenCount || 0, output_tokens: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0) } };
+}
+
+const providerOf = (body) => (body && body.provider === 'gemini' ? 'gemini' : 'claude');
+
+async function ask(ctx, what, spec) {
+  const { userId, fail, limit, env } = ctx;
+  const provider = providerOf(ctx.body);
+  if (provider === 'gemini' && !env.GEMINI_API_KEY) fail(503, 'photo_off', 'Gemini isn’t set up on this server yet.');
+  if (provider === 'claude' && !env.ANTHROPIC_API_KEY) fail(503, 'photo_off', 'Counting from a photo isn’t set up on this server.');
   const day = new Date().toISOString().slice(0, 10);
   await limit('photo:' + userId + ':' + day, PER_USER, 86400);
   await limit('photo:all:' + day, GLOBAL, 86400);
   const started = Date.now();
-  let response;
-  try {
-    response = await claude().beta.messages.create(Object.assign({ model: MODEL, max_tokens: 16000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, request));
-  } catch (error) {
-    console.error('Photo ' + what + ': Claude request failed', error && error.status, error && error.message);
-    fail(error && error.status === 429 ? 429 : 502, 'photo_failed', 'Couldn’t count that photo right now. Type the numbers in instead.');
-  }
-  if (response.stop_reason === 'refusal') fail(422, 'photo_declined', 'Couldn’t count that photo. Type the numbers in instead.');
-  let result;
-  try { result = JSON.parse((response.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('')); } catch (e) { fail(502, 'photo_failed', 'Couldn’t count that photo right now. Type the numbers in instead.'); }
-  const u = response.usage || {};
-  const usage = { model: response.model, input_tokens: u.input_tokens || 0, output_tokens: u.output_tokens || 0, ms: Date.now() - started };
-  console.log('Photo ' + what, JSON.stringify(usage));
-  return { result, usage };
+  const out = await (provider === 'gemini' ? askGemini : askClaude)(ctx, what, spec);
+  out.usage.provider = provider;
+  out.usage.ms = Date.now() - started;
+  console.log('Photo ' + what, JSON.stringify(out.usage));
+  return out;
 }
 
-/* Can this server scan at all? */
+/* Can this server scan at all, and with which models? */
 async function status(ctx) {
-  return { status: 200, body: { allowed: !!ctx.env.ANTHROPIC_API_KEY } };
+  const env = ctx.env;
+  return { status: 200, body: { allowed: !!env.ANTHROPIC_API_KEY, claude: !!env.ANTHROPIC_API_KEY, gemini: !!env.GEMINI_API_KEY, geminiModel: String(env.GEMINI_MODEL || GEMINI_MODEL) } };
 }
 
 /* body: { image, type, width, height, gameId } — where the stacks are, in pixels of the image. */
@@ -130,13 +238,17 @@ async function find(ctx) {
   const { body, fail } = ctx;
   const image = imageOf(body, fail), w = Math.round(Number(body.width)) || 0, h = Math.round(Number(body.height)) || 0;
   if (!(w > 0 && h > 0 && w <= 8000 && h <= 8000)) fail(400, 'bad_image', 'That photo couldn’t be read.');
-  const { result, usage } = await ask(ctx, 'find', {
-    output_config: { effort: 'low', format: { type: 'json_schema', schema: FIND_SCHEMA } },
-    system: FIND_SYSTEM,
-    messages: [{ role: 'user', content: [image, { type: 'text', text: 'The image is ' + w + ' pixels wide and ' + h + ' pixels high. Give a box for every stack of chips in it.' }] }],
-  });
+  const gemini = providerOf(body) === 'gemini';
+  const { result, usage } = await ask(ctx, 'find', gemini
+    ? { system: FIND_SYSTEM_GEMINI, image, schema: FIND_SCHEMA_GEMINI, effort: 'low', text: 'Give a box for every stack of chips in this photo.' }
+    : { system: FIND_SYSTEM, image, schema: FIND_SCHEMA, effort: 'low', text: 'The image is ' + w + ' pixels wide and ' + h + ' pixels high. Give a box for every stack of chips in it.' });
   const clamp = (v, max) => Math.max(0, Math.min(max, Math.round(Number(v)) || 0));
-  const stacks = (result.stacks || []).slice(0, 24).map((s) => ({ left: clamp(s.left, w), top: clamp(s.top, h), right: clamp(s.right, w), bottom: clamp(s.bottom, h) }))
+  const boxes = (result.stacks || []).map((s) => {
+    if (!gemini) return s;
+    const b = Array.isArray(s && s.box_2d) ? s.box_2d.map(Number) : [];
+    return { top: b[0] * h / 1000, left: b[1] * w / 1000, bottom: b[2] * h / 1000, right: b[3] * w / 1000 };
+  });
+  const stacks = boxes.slice(0, 24).map((s) => ({ left: clamp(s.left, w), top: clamp(s.top, h), right: clamp(s.right, w), bottom: clamp(s.bottom, h) }))
     .filter((s) => s.right - s.left > 4 && s.bottom - s.top > 2).sort((a, b) => (a.left + a.right) - (b.left + b.right));
   return { status: 200, body: { photo_ok: !!result.photo_ok, advice: String(result.advice || ''), stacks, usage } };
 }
@@ -156,9 +268,9 @@ async function count(ctx) {
     ? 'This picture was cut out around ONE stack and enlarged. Count the chips in that stack only: it is the one in the middle that runs the height of the picture. Parts of other stacks may show at the left or right edge; leave them out. Return exactly one stack.'
     : 'Count the chips in every stack in the photo.';
   const { result, usage } = await ask(ctx, 'count', {
-    output_config: { effort: 'high', format: { type: 'json_schema', schema: countSchema(colours.map((c) => c.id).concat('other')) } },
-    system: COUNT_SYSTEM,
-    messages: [{ role: 'user', content: [image, { type: 'text', text: 'The chips in this game, by colour:\n' + list + '\n\n' + task }] }],
+    system: COUNT_SYSTEM, image, effort: 'high',
+    schema: countSchema(colours.map((c) => c.id).concat('other')),
+    text: 'The chips in this game, by colour:\n' + list + '\n\n' + task,
   });
   return {
     status: 200,
@@ -170,4 +282,4 @@ async function count(ctx) {
   };
 }
 
-module.exports = { find, count, status, MODEL };
+module.exports = { find, count, status, MODEL, _test: { geminiSchema, geminiJson, setClient: (c) => { client = c; } } };

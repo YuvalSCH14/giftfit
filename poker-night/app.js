@@ -40,6 +40,7 @@
     more: '<svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.800"/><circle cx="12" cy="12" r="1.800"/><circle cx="19" cy="12" r="1.800"/></svg>',
     play: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="4"/><path d="M12 3.500v3M12 17.500v3M3.500 12h3M17.500 12h3"/></svg>',
     friends: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.500" r="3.200"/><path d="M3 19.500c.500-3.300 2.900-5 6-5s5.500 1.700 6 5"/><circle cx="17" cy="9.500" r="2.500"/><path d="M17.500 14.500c2 .300 3.200 1.700 3.500 4"/></svg>',
+    lab: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 3.500h5M10.500 3.500v5.200L5.200 17.800A1.800 1.800 0 0 0 6.800 20.500h10.400a1.800 1.800 0 0 0 1.600-2.700L13.500 8.700V3.500"/><path d="M7.600 14.500h8.800"/></svg>',
     history: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 5.500H4.500V7A3 3 0 0 0 7 10M17 5.500h2.500V7A3 3 0 0 1 17 10M12 14v3.500M8.500 20h7M9.500 17.500h5"/></svg>',
     share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3.500M8 7l4-4 4 4M6.500 11H5.500a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/></svg>',
     dice: '<svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="3.500" width="17" height="17" rx="3.500" fill="none" stroke="currentColor" stroke-width="1.600"/><circle cx="8.500" cy="8.500" r="1.400"/><circle cx="15.500" cy="15.500" r="1.400"/><circle cx="12" cy="12" r="1.400"/><circle cx="15.500" cy="8.500" r="1.400"/><circle cx="8.500" cy="15.500" r="1.400"/></svg>',
@@ -431,7 +432,7 @@
   function numbersOn() { return prefs.showWorth || prefs.chips.some(function (c) { return c.lock.trim(); }); }
 
   /* ── Screen furniture ────────────────────── */
-  var TABS = ['home', 'friends', 'history'];
+  var TABS = ['home', 'friends', 'history', 'lab']; // 'lab': the scan test tab, in the test version only
   /* The glass lens under the current tab. The tab bar is never redrawn while you stay on the
    * tabs (see paint), so the lens simply glides from where it is to where it should be. */
   function lens(list) {
@@ -443,7 +444,7 @@
         '<span>' + label + '</span>' + (badge ? '<i class="badge">' + badge + '</i>' : '') + '</button>';
     };
     return '<nav class="tabs glass" role="tablist" aria-label="Sections">' + lens(TABS) + tab('home', 'Play', ICON.play) +
-      tab('friends', 'Friends', ICON.friends, data.requests.length) + tab('history', 'History', ICON.history) + '</nav>';
+      tab('friends', 'Friends', ICON.friends, data.requests.length) + tab('history', 'History', ICON.history) + tab('lab', 'Test', ICON.lab) + '</nav>';
   }
   function accountButton() {
     return prefs.signedIn
@@ -916,6 +917,32 @@
       });
     },
 
+    /* The scan test tab (test version only): two models, timed, marked right or wrong. */
+    lab: function () {
+      var info = scanStatus(), colours = labColours(), busy = lab.busy;
+      var head = '<h1>Scan test</h1><p class="lede">Count the same chips with each model, then mark each count right or wrong.</p>';
+      if (!prefs.signedIn) {
+        return frame({ right: accountButton(), tabs: true, body: head + '<div class="center"><p class="lede">Sign in to test scanning.</p><button class="btn primary" data-act="go" data-to="account">Sign in</button></div>' });
+      }
+      var list = lab.results.length
+        ? lab.results.map(labCard).join('') + '<button class="felt-link" data-act="lab-clear">Clear results</button>'
+        : '<div class="panel"><p class="empty">Take a photo with either button. Each count shows how long it took.</p></div>';
+      var status = busy ? '<p class="lede scan-busy" role="status"><i class="spin"></i>Counting with ' + LAB_NAMES[busy] + '… <b id="labClock">' + secs(Date.now() - lab.startedAt) + '</b></p>' : '';
+      var btn = function (p) {
+        var ok = info && info[p];
+        return '<button class="btn' + (p === 'claude' ? ' primary' : '') + '" data-act="lab-scan" data-provider="' + p + '"' + (!ok || busy ? ' disabled' : '') + '>' + ICON.camera + LAB_NAMES[p] + '</button>';
+      };
+      var note = info && !info.gemini ? '<p class="fine lab-note">Gemini is off until GEMINI_API_KEY is added in Vercel.</p>' : '';
+      return frame({
+        right: accountButton(), tabs: true,
+        body: head + labBoard() + status +
+          '<p class="fine">Counting ' + (colours.length ? colours.map(function (c) { return esc(c.name); }).join(', ') : 'nothing yet') +
+          (labGame() ? ', the chips in ' + esc(labGame().name) + '.' : ', from your chip set.') + '</p>' +
+          '<div class="lab-list scroll">' + list + '</div>',
+        dock: note + '<div class="lab-dock">' + btn('claude') + btn('gemini') + '</div>',
+      });
+    },
+
     account: function () {
       if (prefs.signedIn) {
         return frame({
@@ -1293,19 +1320,24 @@
    *
    * Everyone signed in can scan, in every game. The server only says no when it has no Claude
    * API key, or an account has used up the day's scans. */
-  var scan = null, scanOk;
-  function canScan(g) {
-    if (!g || !prefs.signedIn) return false;
-    if (scanOk === undefined) { // ask the server once; the button appears when the answer is yes
-      scanOk = null;
-      remote('POST', 'photo/status', {}).then(unwrap).then(function (d) { scanOk = !!d.allowed; if (d.allowed) softRender(); }, function () { scanOk = undefined; });
+  var scan = null, scanInfo, photoTarget = null;
+  /* What the server can scan with: { allowed, claude, gemini, geminiModel }, or null until it answers. */
+  function scanStatus() {
+    if (!prefs.signedIn) return null;
+    if (scanInfo === undefined) { // ask the server once
+      scanInfo = null;
+      remote('POST', 'photo/status', {}).then(unwrap).then(function (d) { scanInfo = d; softRender(); }, function () { scanInfo = undefined; });
     }
-    return scanOk === true;
+    return scanInfo;
   }
-  function openScanner() {
-    var g = game();
-    if (!g || !ui.count || scan || ui.scanJob) return;
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return pickPhoto();
+  function canScan(g) {
+    var info = g && scanStatus();
+    return !!(info && info.allowed);
+  }
+  /* The camera with a shutter. onShot gets the photo as a canvas. */
+  function openScanner(onShot, closeLabel) {
+    if (scan) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return pickPhoto(onShot);
     var el = document.createElement('div');
     el.className = 'scan';
     el.setAttribute('role', 'dialog');
@@ -1316,9 +1348,9 @@
       '<div class="scan-controls">' +
       '<button class="scan-shutter" data-act="scan-shoot" aria-label="Take a photo" disabled></button>' +
       '<button class="felt-link" data-act="scan-photo" hidden>Use the phone’s camera instead</button>' +
-      '<button class="felt-link" data-act="scan-close">Type them in instead</button></div>';
+      '<button class="felt-link" data-act="scan-close">' + esc(closeLabel || 'Type them in instead') + '</button></div>';
     document.body.appendChild(el);
-    scan = { el: el, video: $('video', el), shot: null };
+    scan = { el: el, video: $('video', el), shot: null, onShot: onShot };
     navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } }).then(function (stream) {
       if (!scan || scan.el !== el) return stream.getTracks().forEach(function (t) { t.stop(); }); // closed while the phone was asking
       scan.stream = stream;
@@ -1353,17 +1385,21 @@
     $('#scanHint', el).textContent = '';
     $('.scan-shutter', el).disabled = true;
     replay($('.scan-flash', el), 'go');
-    setTimeout(function () { closeScanner(); countFromPhoto(c); }, calm.matches ? 60 : 260);
+    var done = scan.onShot;
+    setTimeout(function () { closeScanner(); done(c); }, calm.matches ? 60 : 260);
   }
   /* The phone's own camera, for when this page is not allowed to use it. */
-  function pickPhoto() {
+  function pickPhoto(onShot) {
     var input = $('#chipPhoto');
     if (!input) return;
+    photoTarget = onShot;
     input.value = '';
     input.click();
   }
   function photoFromFile(file) {
-    if (!file || !ui.count || ui.scanJob) return;
+    var onShot = photoTarget;
+    photoTarget = null;
+    if (!file || !onShot) return;
     var url = URL.createObjectURL(file), img = new Image();
     img.onerror = function () { URL.revokeObjectURL(url); toast('That photo couldn’t be read.'); };
     img.onload = function () {
@@ -1371,7 +1407,7 @@
       c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
-      countFromPhoto(c);
+      onShot(c);
     };
     img.src = url;
   }
@@ -1398,14 +1434,17 @@
     ctx.drawImage(canvas, x0, y0, x1 - x0, y1 - y0, 0, 0, c.width, c.height);
     return c;
   }
-  function countFromPhoto(photo) {
-    var g = game(), c = ui.count;
-    if (!g || !c || ui.scanJob) return;
-    var job = ui.scanJob = { pid: c.pid, gameId: g.id };
-    render();
-    var colours = g.lines.map(function (l) { return { id: l.id, name: l.name }; });
+  /* Counts the chips in one photo: finds the stacks (twice), cuts each one out three ways and has
+   * each cut-out counted. Resolves with { totals: chips per colour id, doubt: stacks for a person
+   * to check, stacks: each stack's best reading or null, missed }.
+   * colours: [{ id, name }]. opts: { provider: 'claude' | 'gemini', limit: ms per count, gameId }. */
+  function scanPhoto(photo, colours, opts) {
     var data = function (canvas, quality) { return canvas.toDataURL('image/jpeg', quality).split(',')[1]; };
-    var post = function (path, body) { body.gameId = g.id; body.type = 'image/jpeg'; return remote('POST', path, body).then(unwrap); };
+    var post = function (path, body) {
+      body.gameId = opts.gameId || null; body.type = 'image/jpeg';
+      if (opts.provider) body.provider = opts.provider;
+      return remote('POST', path, body).then(unwrap);
+    };
     var stop = function (error) { return error && (error.status === 0 || error.status === 401 || error.status === 403 || error.status === 503); };
     var find = function (canvas) {
       var small = shrunk(canvas, 1568), k = canvas.width / small.width;
@@ -1420,7 +1459,7 @@
         if (!st) return null;
         var counts = {};
         st.runs.forEach(function (r) { counts[r.colour] = (counts[r.colour] || 0) + r.count; });
-        return { counts: counts, sure: st.sure, other: counts.other || 0, pic: pic, key: g.lines.map(function (l) { return counts[l.id] || 0; }).join(',') + '+' + (counts.other || 0) };
+        return { counts: counts, sure: st.sure, other: counts.other || 0, pic: pic, key: colours.map(function (l) { return counts[l.id] || 0; }).join(',') + '+' + (counts.other || 0) };
       }, function (error) { if (stop(error)) throw error; return null; });
     };
     // A stack the API is still puzzling over after this long is one for a person to check.
@@ -1432,7 +1471,7 @@
     };
     // Two looks for the stacks: if they disagree on how many there are, one may have been missed.
     var missed = false;
-    Promise.all([find(photo), find(photo)].map(function (p) { return p.then(null, function (error) { if (stop(error)) throw error; return null; }); })).then(function (found) {
+    return Promise.all([find(photo), find(photo)].map(function (p) { return p.then(null, function (error) { if (stop(error)) throw error; return null; }); })).then(function (found) {
       var looks = found.filter(Boolean);
       if (!looks.length) { var failed = new Error('Couldn’t count that photo right now. Type the numbers in instead.'); failed.plain = true; throw failed; }
       missed = looks.length === 2 && looks[0].length !== looks[1].length;
@@ -1441,32 +1480,44 @@
       if (!boxes.length) { var none = new Error('Couldn’t see any stacks in that photo. Stand the chips in stacks and take it from the side.'); none.plain = true; throw none; }
       // Every stack, three looks at each, all at once.
       return Promise.all(boxes.map(function (box) {
-        return Promise.all(FRAMES.map(function (frame) { return within(count(box, frame), 16000); }));
+        return Promise.all(FRAMES.map(function (frame) { return within(count(box, frame), opts.limit || 16000); }));
       })).then(function (all) {
         var reads = all.map(function (list) { return list.filter(Boolean); });
         if (!reads.some(function (list) { return list.length; })) { var none = new Error('Couldn’t count that photo right now. Type the numbers in instead.'); none.plain = true; throw none; }
         return reads;
       });
     }).then(function (reads) {
-      if (ui.scanJob !== job) return;
-      ui.scanJob = null;
-      var totals = {}, doubt = [];
+      var totals = {}, doubt = [], stacks = [];
       reads.forEach(function (list) {
         var votes = {}, best = null;
         list.forEach(function (r) { votes[r.key] = (votes[r.key] || 0) + 1; if (!best || votes[r.key] > votes[best.key]) best = r; });
-        if (!best) return doubt.push({ pic: null, text: 'This stack couldn’t be read' });
-        g.lines.forEach(function (l) { totals[l.id] = (totals[l.id] || 0) + (best.counts[l.id] || 0); });
-        if (best.other || !(votes[best.key] >= 2 || (list.length === 1 && best.sure))) {
+        if (!best) { stacks.push(null); return doubt.push({ pic: null, text: 'This stack couldn’t be read' }); }
+        colours.forEach(function (l) { totals[l.id] = (totals[l.id] || 0) + (best.counts[l.id] || 0); });
+        var unsure = !!best.other || !(votes[best.key] >= 2 || (list.length === 1 && best.sure));
+        stacks.push({ counts: best.counts, other: best.other, agreed: votes[best.key], looks: list.length, unsure: unsure });
+        if (unsure) {
           doubt.push({
             pic: shrunk(best.pic, 420).toDataURL('image/jpeg', 0.8),
-            text: g.lines.filter(function (l) { return best.counts[l.id]; }).map(function (l) { return best.counts[l.id] + ' ' + l.name; }).join(', ') +
+            text: colours.filter(function (l) { return best.counts[l.id]; }).map(function (l) { return best.counts[l.id] + ' ' + l.name; }).join(', ') +
               (best.other ? ' and ' + plural(best.other, 'chip') + ' that ' + (best.other === 1 ? 'isn’t' : 'aren’t') + ' in this game' : ''),
           });
         }
       });
       if (missed) doubt.push({ pic: shrunk(photo, 420).toDataURL('image/jpeg', 0.8), text: 'Some chips may not have been counted. Check the total against the photo.' });
+      return { totals: totals, doubt: doubt, stacks: stacks, missed: missed };
+    });
+  }
+  function countFromPhoto(photo) {
+    var g = game(), c = ui.count;
+    if (!g || !c || ui.scanJob) return;
+    var job = ui.scanJob = { pid: c.pid, gameId: g.id };
+    render();
+    var colours = g.lines.map(function (l) { return { id: l.id, name: l.name }; });
+    scanPhoto(photo, colours, { limit: 16000, gameId: g.id }).then(function (r) {
+      if (ui.scanJob !== job) return;
+      ui.scanJob = null;
       var counts = {};
-      g.lines.forEach(function (l) { counts[l.id] = String(totals[l.id] || 0); });
+      g.lines.forEach(function (l) { counts[l.id] = String(r.totals[l.id] || 0); });
       var here = ui.count && ui.count.pid === job.pid && ui.gameId === job.gameId && ui.screen === 'count';
       if (!here) { // they wandered off: keep it for when they come back to cash out
         ui.scanned = { gameId: job.gameId, pid: job.pid, counts: counts };
@@ -1475,7 +1526,7 @@
       }
       ui.count.counts = counts;
       ui.count.mode = 'chips';
-      if (doubt.length) return openSheet({ type: 'scancheck', items: doubt });
+      if (r.doubt.length) return openSheet({ type: 'scancheck', items: r.doubt });
       render();
       toast('Counted. Check the numbers, then tap Done.');
     }).catch(function (error) {
@@ -1485,6 +1536,100 @@
       toast(error && (error.plain || error.status === 0 || error.code === 'too_many') ? error.message : 'Couldn’t count that photo. Type the numbers in instead.');
     });
   }
+
+  /* ── Scan test (test version only) ──────────
+   * The Test tab counts a photo with Claude or with Gemini, the same way a cash-out scan does, and
+   * times it from the photo to the count. The player marks each count right or wrong; the
+   * scoreboard adds it up. Results stay on this phone. No per-stack time limit here, so a slow
+   * model is measured rather than cut off (a minute at most per stack). */
+  var LAB_KEY = 'pokernight.lab', LAB_NAMES = { claude: 'Claude', gemini: 'Gemini' };
+  var lab = { busy: null, startedAt: 0, photo: null, photoId: '', clock: null, results: [] };
+  try { lab.results = JSON.parse(localStorage.getItem(LAB_KEY)) || []; } catch (e) { lab.results = []; }
+  function saveLab() {
+    try { localStorage.setItem(LAB_KEY, JSON.stringify(lab.results.slice(0, 40))); } catch (e) { /* full: keep them for this visit */ }
+  }
+  /* The colours to count: the chips of the game being played (or the last one), else this phone's chip set. */
+  function labGame() {
+    var games = data.games.slice().sort(function (a, b) { return (b.status === 'play') - (a.status === 'play') || b.createdAt - a.createdAt; });
+    return games[0] || null;
+  }
+  function labColours() {
+    var g = labGame();
+    var list = g ? g.lines.map(function (l) { return { id: l.id, name: l.name, color: l.color }; })
+      : prefs.chips.map(function (c) { return { id: c.id, name: c.name, color: c.color }; });
+    return list.filter(function (c) { return c.name; });
+  }
+  var secs = function (ms) { return (ms / 1000).toFixed(1) + ' s'; };
+  function labScan(provider, photo) {
+    if (lab.busy) return;
+    var colours = labColours();
+    if (!colours.length) return toast('Set up your chip set first');
+    if (photo !== lab.photo) { lab.photo = photo; lab.photoId = rid(8); }
+    var photoId = lab.photoId, started = Date.now(), thumb = shrunk(photo, 300).toDataURL('image/jpeg', 0.72);
+    lab.busy = provider; lab.startedAt = started;
+    clearInterval(lab.clock);
+    lab.clock = setInterval(function () { var el = $('#labClock'); if (el) el.textContent = secs(Date.now() - lab.startedAt); }, 100);
+    softRender();
+    var finish = function (result) {
+      clearInterval(lab.clock);
+      lab.busy = null;
+      result.id = rid(8); result.provider = provider; result.ms = Date.now() - started; result.at = Date.now();
+      result.photoId = photoId; result.thumb = thumb; result.verdict = null;
+      lab.results.unshift(result);
+      saveLab();
+      if (ui.screen === 'lab') render();
+      toast(LAB_NAMES[provider] + (result.error ? ' failed after ' : ' counted in ') + secs(result.ms));
+    };
+    scanPhoto(photo, colours.map(function (c) { return { id: c.id, name: c.name }; }), { provider: provider, limit: 60000 }).then(function (r) {
+      var name = function (counts, other) {
+        return colours.filter(function (c) { return counts[c.id]; }).map(function (c) { return counts[c.id] + ' ' + c.name; })
+          .concat(other ? [other + ' other'] : []).join(', ') || 'no chips';
+      };
+      finish({
+        colours: colours.map(function (c) { return { name: c.name, color: c.color, n: r.totals[c.id] || 0 }; }),
+        stacks: r.stacks.map(function (st) {
+          return st ? { text: name(st.counts, st.other), agreed: st.agreed, looks: st.looks, unsure: st.unsure } : { text: 'couldn’t be read', agreed: 0, looks: 0, unsure: true };
+        }),
+        unsure: r.doubt.length, missed: r.missed,
+      });
+    }, function (error) {
+      finish({ error: (error && error.message) || 'Couldn’t count that photo.' });
+    });
+  }
+  function labCard(r, i) {
+    var other = r.provider === 'claude' ? 'gemini' : 'claude', info = scanInfo || {};
+    var again = lab.photo && r.photoId === lab.photoId && !lab.busy && info[other];
+    var head = '<div class="lab-head"><b>' + LAB_NAMES[r.provider] + '</b><span class="lab-time">' + secs(r.ms) + '</span></div>';
+    var body;
+    if (r.error) body = '<p class="lab-error">Failed: ' + esc(r.error) + '</p>';
+    else {
+      var total = r.colours.reduce(function (a, c) { return a + c.n; }, 0);
+      body = '<p class="lab-counts">' + r.colours.map(function (c) { return '<span><i class="lab-dot" style="background:' + esc(c.color) + '"></i>' + c.n + ' ' + esc(c.name) + '</span>'; }).join('') +
+        '<span class="lab-total">' + plural(total, 'chip') + '</span></p>' +
+        (r.unsure ? '<p class="lab-flag">' + (r.missed ? 'May have missed a stack. ' : '') + plural(r.stacks.filter(function (st) { return st.unsure; }).length, 'stack') + ' unsure</p>' : '') +
+        '<details class="lab-stacks"><summary>' + plural(r.stacks.length, 'stack') + '</summary><ol>' + r.stacks.map(function (st) {
+          return '<li>' + esc(st.text) + (st.looks ? ' <small>' + st.agreed + ' of ' + st.looks + ' counts agreed</small>' : '') + '</li>';
+        }).join('') + '</ol></details>';
+    }
+    var marks = r.error ? '' : '<button class="btn small' + (r.verdict === 'right' ? ' on' : '') + '" data-act="lab-mark" data-id="' + r.id + '" data-v="right" aria-pressed="' + (r.verdict === 'right') + '">Right</button>' +
+      '<button class="btn small' + (r.verdict === 'wrong' ? ' on' : '') + '" data-act="lab-mark" data-id="' + r.id + '" data-v="wrong" aria-pressed="' + (r.verdict === 'wrong') + '">Wrong</button>';
+    return '<div class="panel lab-card" style="--n:' + i + '"><img class="lab-thumb" src="' + r.thumb + '" alt="">' +
+      '<div class="lab-main">' + head + body + '<div class="lab-actions">' + marks +
+      (again ? '<button class="link quiet" data-act="lab-again" data-provider="' + other + '">Same photo with ' + LAB_NAMES[other] + '</button>' : '') +
+      '</div></div></div>';
+  }
+  function labBoard() {
+    return '<div class="lab-board">' + ['claude', 'gemini'].map(function (p) {
+      var all = lab.results.filter(function (r) { return r.provider === p; }), ok = all.filter(function (r) { return !r.error; });
+      var marked = ok.filter(function (r) { return r.verdict; }), right = marked.filter(function (r) { return r.verdict === 'right'; });
+      var avg = ok.length ? ok.reduce(function (a, r) { return a + r.ms; }, 0) / ok.length : 0;
+      return '<div class="lab-score"><b>' + LAB_NAMES[p] + '</b>' +
+        '<span><em>' + (marked.length ? right.length + '/' + marked.length : '–') + '</em> right</span>' +
+        '<span><em>' + (ok.length ? secs(avg) : '–') + '</em> average</span>' +
+        '<small>' + plural(all.length, 'scan') + (all.length - ok.length ? ', ' + (all.length - ok.length) + ' failed' : '') + '</small></div>';
+    }).join('') + '</div>';
+  }
+
   function startCount(g, pid) {
     var p = playerOf(g, pid);
     var c = { pid: pid, mode: p.amount != null ? 'amount' : 'chips', counts: {}, amount: p.amount != null ? String(p.amount / 100) : '' };
@@ -1856,10 +2001,28 @@
       if (input) { input.value = c.counts[id]; replay(input, 'pop'); }
       updateCountTotal();
     },
-    'count-photo': openScanner,
+    'count-photo': function () {
+      var g = game();
+      if (!g || !ui.count || ui.scanJob) return;
+      openScanner(countFromPhoto);
+    },
+    'lab-scan': function (el) {
+      var provider = el.dataset.provider;
+      if (lab.busy) return;
+      openScanner(function (photo) { labScan(provider, photo); }, 'Cancel');
+    },
+    'lab-again': function (el) { if (lab.photo) labScan(el.dataset.provider, lab.photo); },
+    'lab-mark': function (el) {
+      var r = lab.results.filter(function (x) { return x.id === el.dataset.id; })[0];
+      if (!r) return;
+      r.verdict = r.verdict === el.dataset.v ? null : el.dataset.v;
+      saveLab();
+      render();
+    },
+    'lab-clear': function () { lab.results = []; saveLab(); render(); },
     'scan-shoot': scanShoot,
     'scan-close': closeScanner,
-    'scan-photo': function () { closeScanner(); pickPhoto(); },
+    'scan-photo': function () { var onShot = scan && scan.onShot; closeScanner(); pickPhoto(onShot); },
     'count-mode': function () { ui.count.mode = ui.count.mode === 'chips' ? 'amount' : 'chips'; ui.anim = 'fade'; render(); },
     'save-count': saveCount,
     'close-game': function () {
