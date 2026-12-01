@@ -14,6 +14,7 @@
   var LOCAL_KEY = 'pokernight.local'; // games played without an account
   var CACHE_KEY = 'pokernight.cache'; // last answer from the server, shown while the next one loads
   var MAX_PLAYERS = Core.MAX_PLAYERS;
+  var SHEET_MS = 24 * 60 * 60 * 1000; // how long a counting link works
   var VERSION = window.POKER_VERSION || '?'; // from version.js; shown on the home screen
 
   var PALETTE = [
@@ -168,6 +169,10 @@
     return {
       v: 2, signedIn: false, currency: localCurrency(), chips: presetChips(300), buyIn: '20', reserve: 2, style: 'classic',
       display: 'cash', pick: 0, showWorth: false, boxOk: false, mine: null, set: '', boxAt: 0, boxDirty: false, tipDismissed: false, friendIds: [], count: 6,
+      // People without an account, by the key of their name (Core.nameKey). names: ticked for the next game.
+      // added: typed with "+" and not in a game yet, as typed. hidden: not to be offered. lastTable: the game the ticks were last copied from.
+      names: [], added: [], hidden: [], lastTable: '',
+      sheets: {}, // counting links sent from this phone, by game id: { id, key, at, seen: { pid: when their count was taken in }, via: { pid: true } }
       name: rollName(), pending: null,
       manual: { on: false, per: {}, order: [] }, // the host's own split: chips per player by chip id; order = cheapest colour first
     };
@@ -194,7 +199,17 @@
     if (Core.CURRENCIES.indexOf(s.currency) < 0) s.currency = '$';
     s.buyIn = String(s.buyIn == null ? '' : s.buyIn);
     s.name = String(s.name || '') || rollName();
-    s.friendIds = Array.isArray(s.friendIds) ? s.friendIds.filter(function (x) { return typeof x === 'string'; }) : [];
+    ['friendIds', 'names', 'added', 'hidden'].forEach(function (k) {
+      s[k] = Array.isArray(s[k]) ? s[k].filter(function (x) { return typeof x === 'string' && x; }).slice(0, 400) : [];
+    });
+    s.lastTable = typeof s.lastTable === 'string' ? s.lastTable : '';
+    var sheets = {}; // a counting link is good for a day; older ones are forgotten
+    Object.keys(saved.sheets && typeof saved.sheets === 'object' ? saved.sheets : {}).forEach(function (gid) {
+      var x = saved.sheets[gid];
+      if (!x || typeof x.id !== 'string' || typeof x.key !== 'string' || !(Date.now() - x.at < SHEET_MS)) return;
+      sheets[gid] = { id: x.id, key: x.key, at: Number(x.at), seen: x.seen && typeof x.seen === 'object' ? x.seen : {}, via: x.via && typeof x.via === 'object' ? x.via : {} };
+    });
+    s.sheets = sheets;
     s.count = Math.max(2, Math.min(MAX_PLAYERS, parseInt(s.count, 10) || 6));
     delete s.guests; // from before the player count became one number
     s.signedIn = !!s.signedIn; s.showWorth = !!s.showWorth; s.tipDismissed = !!s.tipDismissed;
@@ -420,13 +435,77 @@
   function selFriends() {
     return prefs.friendIds.map(function (id) { return data.friends.filter(function (f) { return f.id === id; })[0]; }).filter(Boolean);
   }
-  /* One number to think about: how many are playing. Friends are ticked from a list; whoever is
-   * left over is a guest the host looks after, named at the table if anyone cares to. */
-  function playerCount() { return Math.max(2, Math.min(MAX_PLAYERS, Math.max(prefs.count, 1 + selFriends().length))); }
-  function guestNames() {
-    var friends = selFriends().length, n = playerCount() - 1 - friends, out = [];
-    for (var i = 0; i < n; i++) out.push('Player ' + (friends + 2 + i));
+  /* The people this phone can offer for a game without anyone typing them again: everyone who has
+   * played in its nights without an account (Core.regulars: most nights first, and that order
+   * never jumps), minus those the host asked not to be offered, then any name typed with "+" that
+   * has not been in a game yet. */
+  function knownNames() {
+    var out = Core.regulars(data.games).names.filter(function (p) { return prefs.hidden.indexOf(p.key) < 0; });
+    prefs.added.forEach(function (name) {
+      var key = Core.nameKey(name);
+      if (key && !out.some(function (p) { return p.key === key; })) out.push({ key: key, name: name, nights: 0 });
+    });
     return out;
+  }
+  /* Friends with accounts, in the same fixed order: whoever played the most nights first. */
+  function knownFriends() {
+    var nights = Core.regulars(data.games).users;
+    return (prefs.signedIn ? data.friends.slice() : []).sort(function (a, b) { return (nights[b.id] || 0) - (nights[a.id] || 0) || a.name.localeCompare(b.name); });
+  }
+  function selNames() { return knownNames().filter(function (p) { return prefs.names.indexOf(p.key) >= 0; }); }
+  function namedCount() { return 1 + selFriends().length + selNames().length; }
+  /* One number to think about: how many are playing. People are ticked from the tiles; a seat
+   * left over is a player nobody has named ("Player 6"), named at the table if anyone cares to. */
+  function playerCount() { return Math.max(2, Math.min(MAX_PLAYERS, Math.max(prefs.count, namedCount()))); }
+  /* Everyone without an account, as the game is told: the ticked names first, then "Player N". */
+  function guestNames() {
+    var out = selNames().map(function (p) { return p.name; }), taken = namedCount(), n = playerCount() - taken;
+    for (var i = 0; i < n; i++) out.push('Player ' + (taken + 1 + i));
+    return out;
+  }
+  /* Ticks or unticks a person for the next game. Ticking seats them in a seat nobody has a name
+   * for, if there is one; otherwise the table grows by one. Unticking takes their seat with them. */
+  function tick(list, id) {
+    var at = prefs[list].indexOf(id), was = playerCount();
+    if (at >= 0) {
+      prefs[list].splice(at, 1);
+      prefs.count = Math.max(2, was - 1);
+    } else {
+      if (namedCount() >= MAX_PLAYERS) { toast('That’s a full table: ' + MAX_PLAYERS + ' players is the limit'); return false; }
+      prefs[list].push(id);
+      prefs.count = playerCount();
+    }
+    ui.pop = playerCount() !== was;
+    changed();
+    return true;
+  }
+  /* The first time set-up opens after a game, the table starts as that game ended: the same people
+   * ticked, the same number of seats. After that the ticks are the host's own until the next game. */
+  function recallTable() {
+    var mine = data.games.filter(function (g) { return g.hostId === me().id; }).sort(function (a, b) { return b.createdAt - a.createdAt; })[0];
+    if (!mine || prefs.lastTable === mine.id) return;
+    prefs.lastTable = mine.id;
+    var friends = data.friends.map(function (f) { return f.id; });
+    prefs.friendIds = mine.players.filter(function (p) { return p.userId && p.userId !== me().id && friends.indexOf(p.userId) >= 0; }).map(function (p) { return p.userId; });
+    var named = mine.players.filter(function (p) { return !p.userId && !Core.unnamed(p.name); }).map(function (p) { return Core.nameKey(p.name); });
+    var gone = named.filter(function (key) { return prefs.hidden.indexOf(key) >= 0; }).length; // someone no longer offered takes their seat with them
+    prefs.names = named.filter(function (key, i, all) { return all.indexOf(key) === i && prefs.hidden.indexOf(key) < 0; });
+    prefs.count = Math.max(2, Math.min(MAX_PLAYERS, mine.players.length - gone));
+    savePrefs();
+  }
+  /* A name typed with "+": ticked, and offered from now on. Typing someone who is already a tile
+   * ticks that tile; typing someone who was hidden brings them back. */
+  function addName(raw) {
+    var name = Core.str(raw, 20), key = Core.nameKey(name);
+    if (!key) return false;
+    var hid = prefs.hidden.indexOf(key);
+    if (hid >= 0) prefs.hidden.splice(hid, 1);
+    if (!knownNames().some(function (p) { return p.key === key; })) prefs.added.push(name);
+    if (prefs.names.indexOf(key) >= 0 || !tick('names', key)) changed(); // drawn once either way
+    return true;
+  }
+  function tileHtml(act, attr, name, on) {
+    return '<button class="tile' + (on ? ' on' : '') + '" data-act="' + act + '" ' + attr + (on == null ? '' : ' aria-pressed="' + !!on + '"') + '>' + avatar(name) + '<small>' + esc(name) + '</small></button>';
   }
   function chipById(id) { return prefs.chips.filter(function (c) { return c.id === id; })[0]; }
   function chipName(id) { var c = chipById(id); return (c && c.name.trim()) || 'Chip'; }
@@ -736,27 +815,27 @@
       return frame({ right: accountButton(), body: body, dock: dock, tabs: true, cls: 'home' });
     },
 
+    /* Who is playing: the people from earlier nights as tiles, the ones from the last game ticked
+     * already, and one number that follows the ticks. The big − and + are for seats nobody has a
+     * name for. A host with no nights yet sees the number alone, and a tile to add a name. */
     players: function () {
-      var n = playerCount(), picked = selFriends();
+      var n = playerCount(), picked = selFriends().map(function (f) { return f.name; }).concat(selNames().map(function (p) { return p.name; }));
       var others = n - 1 - picked.length;
-      var caption = picked.length
-        ? 'You, ' + picked.map(function (f) { return f.name; }).join(', ') + (others ? ' + ' + plural(others, 'guest') : '')
-        : 'You and ' + plural(n - 1, 'other');
-      var friends = '';
-      if (prefs.signedIn && data.friends.length) {
-        friends = '<p class="felt-label">Tap the friends who are playing</p><div class="tiles scroll">' + data.friends.map(function (f) {
-          var on = prefs.friendIds.indexOf(f.id) >= 0;
-          return '<button class="tile' + (on ? ' on' : '') + '" data-act="toggle-friend" data-id="' + esc(f.id) + '" aria-pressed="' + on + '">' + avatar(f.name) + '<small>' + esc(f.name) + '</small></button>';
-        }).join('') + '</div>';
-      }
-      var least = Math.max(2, 1 + picked.length);
+      var caption = picked.length ? 'You, ' + picked.map(nm).join(', ') + (others ? ' + ' + plural(others, 'other') : '') : 'You and ' + plural(n - 1, 'other');
+      var tiles = knownFriends().map(function (f) {
+        return tileHtml('toggle-friend', 'data-id="' + esc(f.id) + '"', f.name, prefs.friendIds.indexOf(f.id) >= 0);
+      }).join('') + knownNames().map(function (p) {
+        return tileHtml('toggle-name', 'data-key="' + esc(p.key) + '"', p.name, prefs.names.indexOf(p.key) >= 0);
+      }).join('');
+      var add = function (label) { return '<button class="tile add" data-act="new-name" aria-label="Add a name"><span class="avatar">+</span><small>' + label + '</small></button>'; };
+      var stepper = '<div class="big-stepper"><button data-act="players-step" data-by="-1" aria-label="One player fewer"' + (n <= 2 ? ' disabled' : '') + '>&minus;</button>' +
+        '<output class="' + (ui.pop ? 'pop' : '') + '" aria-live="polite">' + n + '</output>' +
+        '<button data-act="players-step" data-by="1" aria-label="One player more"' + (n >= MAX_PLAYERS ? ' disabled' : '') + '>+</button></div>' +
+        '<p class="caption">' + caption + '</p>';
       return frame({
         back: true, dots: dots(),
-        body: '<h1>How many players?</h1><p class="lede">Count yourself too.</p>' + (friends ? '' : '<div class="grow"></div>') +
-          '<div class="big-stepper"><button data-act="players-step" data-by="-1" aria-label="One player fewer"' + (n <= least ? ' disabled' : '') + '>&minus;</button>' +
-          '<output class="' + (ui.pop ? 'pop' : '') + '" aria-live="polite">' + n + '</output>' +
-          '<button data-act="players-step" data-by="1" aria-label="One player more"' + (n >= MAX_PLAYERS ? ' disabled' : '') + '>+</button></div>' +
-          '<p class="caption">' + esc(caption) + '</p>' + (friends || '<div class="grow"></div>'),
+        body: tiles ? '<h1>Who’s playing?</h1><p class="lede">Count yourself too.</p>' + stepper + '<div class="tiles scroll">' + tiles + add('New') + '</div>'
+          : '<h1>How many players?</h1><p class="lede">Count yourself too.</p><div class="grow"></div>' + stepper + '<div class="tiles lone">' + add('Add a name') + '</div><div class="grow"></div>',
         dock: '<button class="btn primary big" data-act="next">Next</button>',
       });
     },
@@ -904,16 +983,19 @@
       } else {
         entry = '<div class="amount"><span class="amount-cur">' + esc(cur) + '</span><input type="text" inputmode="decimal" maxlength="9" autocomplete="off" data-field="count-amount" value="' + esc(c.amount) + '" placeholder="0" aria-label="Amount at the end of the night"' + off + '></div>';
       }
+      // The host going round the table: Done leads straight to the next player, and says who that is.
+      var after = open ? roundAfter(g, c.pid) : [];
+      var next = after.length ? '<p class="dock-line">Next: <b>' + nm(nameOf(g, after[0])) + '</b> · ' + after.length + ' left</p>' : '';
       return gameFrame({
-        body: '<h1>' + (own ? 'Count your chips' : 'Count ' + esc(p.name) + '’s chips') + '</h1>' +
-          (busy ? '<p class="lede scan-busy" role="status"><i class="spin"></i>Counting your chips. You can put the phone down.</p>'
+        body: '<h1>' + (own ? 'Count your chips' : 'Count ' + nm(p.name) + '’s chips') + '</h1>' +
+          (busy ? '<p class="lede scan-busy" role="status"><i class="spin"></i>Counting ' + (own ? 'your' : nm(p.name) + '’s') + ' chips. You can put the phone down.</p>'
             : '<p class="lede">' + (c.mode === 'chips' ? 'How many of each colour ' + (own ? 'do you' : 'do they') + ' have left?' : 'What are ' + (own ? 'your' : 'their') + ' chips worth in total?') + '</p>') + entry +
           '<div class="count-total" id="countTotal"></div>' +
           (open ? '<button class="felt-link" data-act="count-mode">' + (c.mode === 'chips' ? 'Type the total instead' : 'Count chips instead') + '</button>' : ''),
         dock: !open ? '<button class="btn primary big" data-act="go" data-to="settle">See the results</button>'
           // One button besides Done (owner, 30 Nov 2026): Scan opens the camera, which has Photos beside the shutter.
-          : c.mode === 'chips' && canScan(g) ? '<div class="dock-row"><button class="btn" data-act="count-photo"' + (busy ? ' disabled' : '') + '>' + ICON.camera + 'Scan</button><button class="btn primary big" data-act="save-count">Done</button></div>'
-            : '<button class="btn primary big" data-act="save-count">Done</button>',
+          : next + (c.mode === 'chips' && canScan(g) ? '<div class="dock-row"><button class="btn" data-act="count-photo"' + (busy ? ' disabled' : '') + '>' + ICON.camera + 'Scan</button><button class="btn primary big" data-act="save-count">Done</button></div>'
+            : '<button class="btn primary big" data-act="save-count">Done</button>'),
       });
     },
 
@@ -1214,11 +1296,17 @@
         return '<button class="row" data-act="open-game" data-id="' + esc(x.id) + '"><span class="row-name"><b>' + esc(x.name) + '</b><small>' + esc(date) + (x.won ? ' · won the night' : '') + '</small></span>' +
           '<span class="net ' + netClass(x.net) + '">' + esc(netText(x.net, x.currency)) + '</span></button>';
       }).join('');
+      // Someone without an account is offered as a tile for new games; this is where to stop that.
+      var key = b.userId ? '' : Core.nameKey(b.name), offer = '';
+      if (key && !Core.unnamed(b.name)) {
+        offer = '<button class="link quiet sheet-more" data-act="suggest" data-key="' + esc(key) + '" data-name="' + esc(b.name) + '">' +
+          (prefs.hidden.indexOf(key) >= 0 ? 'Suggest for new games again' : 'Don’t suggest for new games') + '</button>';
+      }
       return '<div class="sheet-head">' + avatar(b.name) + '<div><h2>' + esc(standName(b)) + '</h2><p class="sheet-note">' + plural(b.nights, 'night') + ' · won ' + b.wins + '</p></div>' +
         '<span class="stand-net">' + netsHtml(b.net) + '</span></div>' +
         '<div class="stats">' + stat('Won in total', sumsText(b.won)) + stat('Lost in total', sumsText(b.lost)) +
         stat('Best night', netText(best.net, best.currency), netClass(best.net)) + stat('Worst night', netText(worst.net, worst.currency), netClass(worst.net)) + '</div>' +
-        '<div class="list nights">' + nights + '</div>' +
+        '<div class="list nights">' + nights + '</div>' + offer +
         '<div class="sheet-actions"><button class="btn primary" data-act="close-sheet">Done</button></div>';
     },
     player: function (s) {
@@ -1243,17 +1331,25 @@
       if (edit) actions += '<button class="btn" data-act="count-for" data-pid="' + esc(p.pid) + '">Count chips</button>';
       return html + '<div class="sheet-actions">' + actions + '<button class="btn primary" data-act="close-sheet">Done</button></div>';
     },
+    /* The "+" tile in the players step: one field. */
+    newname: function () {
+      return '<h2>Who’s new?</h2><form class="sheet-form" data-form="new-name"><input type="text" id="newName" placeholder="Their name" maxlength="20" autocomplete="off" autocapitalize="words" enterkeyhint="done" aria-label="Their name">' +
+        '<div class="sheet-actions"><button class="btn" type="button" data-act="close-sheet">Cancel</button><button class="btn primary" type="submit">Add</button></div></form>';
+    },
+    /* A late arrival: the same tiles as in set-up, minus everyone already at the table, then a
+     * field for someone new. */
     add: function () {
       var g = game();
       if (!g) return '';
       var here = g.players.map(function (p) { return p.userId; });
-      var free = data.friends.filter(function (f) { return here.indexOf(f.id) < 0; });
+      var seated = g.players.filter(function (p) { return !p.userId; }).map(function (p) { return Core.nameKey(p.name); });
+      var tiles = knownFriends().filter(function (f) { return here.indexOf(f.id) < 0; }).map(function (f) {
+        return tileHtml('add-friend-to-game', 'data-id="' + esc(f.id) + '"', f.name);
+      }).join('') + knownNames().filter(function (p) { return seated.indexOf(p.key) < 0; }).map(function (p) {
+        return tileHtml('add-name-to-game', 'data-name="' + esc(p.name) + '"', p.name);
+      }).join('');
       var html = '<h2>Add a player</h2>';
-      if (free.length) {
-        html += '<div class="tiles">' + free.map(function (f) {
-          return '<button class="tile" data-act="add-friend-to-game" data-id="' + esc(f.id) + '">' + avatar(f.name) + '<small>' + esc(f.name) + '</small></button>';
-        }).join('') + '</div>';
-      }
+      if (tiles) html += '<div class="tiles">' + tiles + '</div>';
       html += '<form class="add-row" data-form="add-guest"><input type="text" id="guestName" placeholder="Their name" maxlength="20" autocomplete="off" autocapitalize="words" enterkeyhint="done" aria-label="Player name"><button class="btn" type="submit">Add</button></form>';
       return html + '<div class="sheet-actions">' + (prefs.signedIn ? '<button class="btn" data-act="share-game">Send a join link</button>' : '') + '<button class="btn primary" data-act="close-sheet">Done</button></div>';
     },
@@ -2055,6 +2151,7 @@
       ui.count = null;
       ui.boxEdit = false;
       prefs.name = rollName(prefs.name);
+      prefs.added = []; // whoever was typed and ticked is in this game now, and remembered from it
       savePrefs();
       ui.brief = { id: g.id, reserve: prefs.reserve, invited: invited };
       go('brief');
@@ -2084,8 +2181,27 @@
     act(body).then(function (done) {
       if (!done) return;
       ui.count = null;
-      go('settle');
+      // The counting round: on to the next player the host has to count, without going back to
+      // the list in between. The list (or the results, once everyone is counted) comes at the end.
+      var next = done.players ? roundAfter(done, c.pid)[0] : null;
+      if (!next) return go('settle');
+      ui.cameFrom = 'settle'; // the back arrow leaves the round for the list
+      startCount(done, next.pid);
+      go('count');
     });
+  }
+  /* Who the host counts after the player with this pid, in order (Core.toCount); nobody for anyone
+   * who is not the host. With a counting link out, the host's own count leads back to the list
+   * instead: that is where the friends' counts are coming in, and the round starts from there. */
+  function roundAfter(g, pid) {
+    if (!isHost(g) || g.status !== 'play') return [];
+    if (linkOut(g) && (myPlayer(g) || {}).pid === pid) return [];
+    return Core.toCount(g, pid);
+  }
+  /* Has a counting link been sent for this game, and is it still good? (v32: prefs.sheets) */
+  function linkOut(g) {
+    var s = prefs.sheets[g.id];
+    return !!s && Date.now() - s.at < SHEET_MS;
   }
   function submitAuth() {
     if (ui.busy) return;
@@ -2200,22 +2316,36 @@
     },
     'login-instead': function () { ui.seg.account = 'login'; go('account'); },
 
-    'new-game': function () { ui.boxEdit = false; leaveEditor(false); go('box'); },
+    'new-game': function () { ui.boxEdit = false; leaveEditor(false); recallTable(); go('box'); },
+    /* The big − and +: seats nobody has a name for. A seat with a name on it goes by unticking the name. */
     'players-step': function (el) {
-      var least = Math.max(2, 1 + selFriends().length);
-      prefs.count = Math.max(least, Math.min(MAX_PLAYERS, playerCount() + Number(el.dataset.by)));
+      var named = namedCount(), n = playerCount(), by = Number(el.dataset.by);
+      if (by < 0 && n <= named) return toast('Untick whoever isn’t playing');
+      prefs.count = Math.max(2, named, Math.min(MAX_PLAYERS, n + by));
       ui.pop = true;
       changed();
     },
-    'toggle-friend': function (el) {
-      var id = el.dataset.id, at = prefs.friendIds.indexOf(id);
-      if (at >= 0) prefs.friendIds.splice(at, 1);
-      else if (1 + selFriends().length < MAX_PLAYERS) {
-        prefs.friendIds.push(id);
-        if (1 + selFriends().length > prefs.count) { prefs.count = 1 + selFriends().length; ui.pop = true; }
-      } else return toast('That’s a full table: ' + MAX_PLAYERS + ' players is the limit');
-      changed();
+    'toggle-friend': function (el) { tick('friendIds', el.dataset.id); },
+    'toggle-name': function (el) { tick('names', el.dataset.key); },
+    'new-name': function () {
+      openSheet({ type: 'newname' });
+      var field = $('#newName');
+      if (field) field.focus();
     },
+    /* In a player's sheet in Stats: stop offering this name for new games, or offer it again. */
+    suggest: function (el) {
+      var key = el.dataset.key, at = prefs.hidden.indexOf(key);
+      if (at >= 0) prefs.hidden.splice(at, 1);
+      else {
+        if (prefs.names.indexOf(key) >= 0) prefs.count = Math.max(2, playerCount() - 1); // ticked for the next game: their seat goes with them
+        prefs.hidden.push(key);
+        prefs.names = prefs.names.filter(function (k) { return k !== key; });
+        prefs.added = prefs.added.filter(function (n) { return Core.nameKey(n) !== key; });
+      }
+      savePrefs();
+      render(); // the link now says the opposite, which is the answer
+    },
+    'add-name-to-game': function (el) { act({ type: 'add', guest: el.dataset.name }).then(render); },
     'quick-buy': function (el) { prefs.buyIn = el.dataset.buy; changed(); },
     pace: function (el) { prefs.style = el.dataset.style; changed(); },
     /* Automatic split or the host's own. The own split starts from the automatic one. */
@@ -2475,6 +2605,13 @@
           toast(r.status === 'friends' ? 'You and ' + r.friend.name + ' are friends now' : 'Asked ' + r.friend.name + ' to be friends');
         });
       }).catch(oops);
+    },
+    'new-name': function () {
+      var input = $('#newName');
+      if (!Core.nameKey(input.value)) return input.focus();
+      input.blur();
+      ui.sheet = null;
+      addName(input.value);
     },
     'add-guest': function () {
       var input = $('#guestName'), name = input.value.trim();

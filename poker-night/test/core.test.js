@@ -215,6 +215,45 @@ test('all-time standings add up every finished night for each player', async () 
   assert.deepEqual(Core.standings(games.filter((g) => g.status !== 'done')), []);
 });
 
+test('the people from past nights are remembered by name, most nights first; a seat nobody named is nobody', () => {
+  const night = (createdAt, names) => ({
+    id: 'n' + createdAt, createdAt, status: 'done',
+    players: [{ pid: 'me', userId: 'me', name: 'You' }].concat(names.map((n, i) => (typeof n === 'string' ? { pid: 'g' + i, userId: null, name: n } : n))),
+  });
+  const noa = { pid: 'u1', userId: 'u1', name: 'Noa' };
+  const r = Core.regulars([
+    night(2, ['omer ', 'Gil', 'Guest', 'Player']),
+    night(3, ['Omer', 'Dana', 'Player 4', noa]),
+    night(1, ['OMER', 'Dana', 'Itay', 'player 12', noa]),
+  ]);
+  // One Omer however he was typed, spelled as on the latest night; Gil and Itay tie and go by name.
+  assert.deepEqual(r.names, [
+    { key: 'omer', name: 'Omer', nights: 3 }, { key: 'dana', name: 'Dana', nights: 2 },
+    { key: 'gil', name: 'Gil', nights: 1 }, { key: 'itay', name: 'Itay', nights: 1 },
+  ]);
+  // Someone with an account is counted by the account, not by the name.
+  assert.deepEqual(r.users, { me: 3, u1: 2 });
+  assert.deepEqual(Core.regulars([]), { names: [], users: {} });
+});
+
+test('the counting round takes the host and the players without an account, in table order from where it is', async () => {
+  const t = await threeFriends();
+  // Seats: Dana (host), Omer (his own phone), then Yoni, Gil and Tal, who have no account.
+  const game = await t.call('a', 'POST', 'games', newGame({ friendIds: ['b'], guests: ['Yoni', 'Gil', 'Tal'] }));
+  const pid = (name) => game.players.find((p) => p.name === name).pid;
+  const names = (g, from) => Core.toCount(g, from).map((p) => p.name);
+  assert.deepEqual(names(game, null), ['Dana', 'Yoni', 'Gil', 'Tal']); // Omer counts for himself
+  assert.deepEqual(names(game, pid('Gil')), ['Tal', 'Dana', 'Yoni']); // on round the table, then back to the top
+  const act = (uid, body) => t.call(uid, 'POST', 'games/' + game.id + '/act', body);
+  await act('a', { type: 'count', pid: pid('Tal'), amount: 0 });
+  const later = await act('a', { type: 'count', pid: 'a', counts: {} });
+  assert.deepEqual(names(later, pid('Gil')), ['Yoni']); // whoever is counted is passed over, however they were counted
+  assert.deepEqual(names(later, pid('Yoni')), ['Gil']);
+  const last = await act('a', { type: 'count', pid: pid('Yoni'), amount: 4000 });
+  assert.deepEqual(names(last, pid('Yoni')), ['Gil']);
+  assert.deepEqual(names(await act('a', { type: 'count', pid: pid('Gil'), amount: 0 }), pid('Gil')), []); // only Omer is left, and he is not the host's to count
+});
+
 test('a miscount says which colours are off', async () => {
   const t = await threeFriends();
   const game = await t.call('a', 'POST', 'games', newGame({ friendIds: ['b'] }));
