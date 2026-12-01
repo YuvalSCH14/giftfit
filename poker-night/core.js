@@ -202,17 +202,22 @@
     var done = waiting === 0;
     // When every count was made in chips, say which colours are over or short. Not when someone
     // bought back in for another amount: which chips they were handed is not known.
-    var offs = [];
+    // chips: how many chips were handed out and how many came back, under the same conditions; null
+    // when that cannot be known. With no colour off, every chip is accounted for.
+    var offs = [], chips = null;
     if (done && game.players.every(function (p) { return p.counts; }) && !rows.some(function (r) { return r.extra; })) {
       var stacksOut = rows.reduce(function (a, r) { return a + 1 + r.rebuys; }, 0);
+      chips = { out: 0, counted: 0 };
       game.lines.forEach(function (l) {
         var got = game.players.reduce(function (a, p) { return a + (p.counts[l.id] || 0); }, 0);
         var off = got - l.perPlayer * stacksOut;
         if (off) offs.push({ id: l.id, name: l.name, off: off });
+        chips.out += l.perPlayer * stacksOut;
+        chips.counted += got;
       });
     }
     return {
-      rows: rows, pot: pot, counted: counted, waiting: waiting, diff: counted - pot, done: done, offs: offs,
+      rows: rows, pot: pot, counted: counted, waiting: waiting, diff: counted - pot, done: done, offs: offs, chips: chips,
       payments: done ? Solver.settle(rows.map(function (r) { return { id: r.pid, net: r.net }; })) : [],
     };
   }

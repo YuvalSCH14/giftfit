@@ -689,8 +689,11 @@
       right: '<button class="icon-btn glass" data-act="sheet" data-sheet="menu" aria-label="More">' + ICON.more + '</button>',
     }, o));
   }
-  /* A line across a screen that says how something stands: kind is 'good' or 'bad'. The mark says
-   * which it is as well as the colour does. title and text are HTML. */
+  /* Every colour came back exactly as it was handed out. Only known when everyone was counted in
+   * chips and nobody came back in for another amount (Core.results gives chips then). */
+  function allThere(r) { return !!r.chips && !r.offs.length && r.chips.out === r.chips.counted; }
+  /* A line across a screen that says how something stands: kind is 'good', 'bad' or 'note'. The
+   * mark says which it is as well as the colour does. title and text are HTML. */
   function bannerHtml(kind, title, text) {
     return '<div class="banner ' + kind + '" role="status"><i class="banner-mark" aria-hidden="true">' + (kind === 'good' ? '&#10003;' : '!') + '</i>' +
       '<p><b>' + title + '</b>' + (text ? '<span>' + text + '</span>' : '') + '</p></div>';
@@ -940,9 +943,15 @@
       }
 
       var body = '<h1>' + (open ? 'Who pays whom' : 'Final results') + '</h1>';
+      var offs = r.offs.map(function (o) { return esc(o.name) + ': ' + Math.abs(o.off) + (o.off > 0 ? ' too many' : ' missing'); }).join(' · ');
       if (r.diff !== 0) {
-        body += bannerHtml('bad', 'The chips are ' + esc(money(Math.abs(r.diff), cur)) + (r.diff > 0 ? ' over' : ' short'),
-          r.offs.length ? r.offs.map(function (o) { return esc(o.name) + ': ' + Math.abs(o.off) + (o.off > 0 ? ' too many' : ' missing'); }).join(' · ') : 'Worth a recount before anyone pays.');
+        body += bannerHtml('bad', 'The chips are ' + esc(money(Math.abs(r.diff), cur)) + (r.diff > 0 ? ' over' : ' short'), offs || 'Worth a recount before anyone pays.');
+      } else if (allThere(r)) {
+        // The app used to speak up only when something was missing. When every colour comes back
+        // exactly as it went out, it says so: that is what vouches for the counts, scanned or not.
+        body += bannerHtml('good', 'Every chip is accounted for', fmtNumber(r.chips.counted, 0) + ' of ' + fmtNumber(r.chips.out, 0));
+      } else if (offs) {
+        body += bannerHtml('note', 'The money adds up, the colours don’t', offs); // two slips that happen to cancel out
       }
       if (mine && me().username) {
         body += '<div class="hero-result ' + netClass(mine.net) + '"><small>' + (mine.net > 0 ? 'You won' : mine.net < 0 ? 'You lost' : 'You broke') + '</small>' +
@@ -1813,6 +1822,7 @@
     var f = nightFacts(g), r = f.r, cur = f.cur, name = {};
     g.players.forEach(function (p) { name[p.pid] = p.name || 'Player'; });
     var lines = ['♠ ' + g.name, f.sub, ''];
+    if (allThere(r)) lines.splice(2, 0, '✓ Every chip is accounted for: ' + fmtNumber(r.chips.counted, 0) + ' of ' + fmtNumber(r.chips.out, 0));
     f.rows.forEach(function (x, i) {
       lines.push((i + 1) + '. ' + (x.name || 'Player') + ': ' + (x.filled ? netText(x.net, cur) : 'not counted yet') + (x.buys ? ' (' + plural(x.buys, 'rebuy') + ')' : ''));
     });
@@ -1835,9 +1845,13 @@
     var top = f.rows.reduce(function (a, x) { return Math.max(a, x.filled ? x.net : 0); }, 0);
     var winners = f.rows.filter(function (x) { return top > 0 && x.filled && x.net === top; });
     var hero = winners.length ? 214 : 0;
+    // The same line the results screen shows when every colour came back as it went out: the
+    // people this picture is sent to are the ones who want to know the counts can be trusted.
+    var proof = allThere(r) ? 'Every chip is accounted for · ' + fmtNumber(r.chips.counted, 0) + ' of ' + fmtNumber(r.chips.out, 0) : '';
+    var note = proof ? 96 : 0;
     var cardA = IN + f.rows.length * ROW + IN - 28;
     var cardB = r.payments.length ? HEAD + r.payments.length * PAY + IN - 22 : 0;
-    var start = 356 + hero, H = start + cardA + (cardB ? 36 + cardB : 0) + PAD + 8;
+    var start = 356 + note + hero, H = start + cardA + (cardB ? 36 + cardB : 0) + PAD + 8;
     var c = document.createElement('canvas');
     c.width = W; c.height = H;
     var x = c.getContext('2d');
@@ -1881,10 +1895,23 @@
     for (x.font = '700 ' + size + 'px ' + display; size > 52 && x.measureText(title).width > W - 2 * PAD; x.font = '700 ' + size + 'px ' + display) size -= 4;
     text(fit(title, '700 ' + size + 'px ' + display, W - 2 * PAD), PAD, 228, '700 ' + size + 'px ' + display, '#f4efe2');
     text(fit(f.sub, '500 35px ' + bodyFont, W - 2 * PAD), PAD, 296, '500 35px ' + bodyFont, 'rgba(244, 239, 226, 0.76)');
+    if (proof) { // a green band with a tick, like the banner on the screen
+      var font = '600 34px ' + bodyFont, label = fit(proof, font, W - 2 * PAD - 104);
+      x.fillStyle = 'rgba(127, 214, 166, 0.14)'; x.strokeStyle = 'rgba(127, 214, 166, 0.55)'; x.lineWidth = 2;
+      x.beginPath();
+      if (x.roundRect) x.roundRect(PAD, 336, W - 2 * PAD, 76, 24); else x.rect(PAD, 336, W - 2 * PAD, 76);
+      x.fill(); x.stroke();
+      x.fillStyle = '#8fe0b3';
+      x.beginPath(); x.arc(PAD + 44, 374, 20, 0, 2 * Math.PI); x.fill();
+      x.textBaseline = 'middle';
+      text('✓', PAD + 44, 376, '800 24px ' + bodyFont, '#0e3323', 'center');
+      text(label, PAD + 80, 376, font, '#f4efe2');
+      x.textBaseline = 'alphabetic';
+    }
     if (hero) { // who took the most off the table, as the results screen leads with it
       var who = winners.length > 2 ? winners.length + ' players' : winners.map(function (w) { return w.name || 'Player'; }).join(' and ');
-      text(fit(who + ' won the most', '600 38px ' + bodyFont, W - 2 * PAD), PAD, 392, '600 38px ' + bodyFont, 'rgba(244, 239, 226, 0.82)');
-      text(money(top, cur), PAD - 4, 510, '700 124px ' + display, '#8fe0b3');
+      text(fit(who + ' won the most', '600 38px ' + bodyFont, W - 2 * PAD), PAD, 392 + note, '600 38px ' + bodyFont, 'rgba(244, 239, 226, 0.82)');
+      text(money(top, cur), PAD - 4, 510 + note, '700 124px ' + display, '#8fe0b3');
     }
     // Everyone, best first: what they put in and ended with, and what that made their night.
     card(start, cardA);

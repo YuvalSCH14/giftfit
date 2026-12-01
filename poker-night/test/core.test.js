@@ -273,6 +273,33 @@ test('a game link lets someone sit down and makes them the host’s friend', asy
   assert.deepEqual((await t.call('a', 'GET', 'state')).friends.map((u) => u.name), ['Maya']);
 });
 
+test('the results count the chips handed out against the chips that came back, when both can be known', async () => {
+  const t = await threeFriends();
+  const game = await t.call('a', 'POST', 'games', newGame({ friendIds: ['b'], guests: ['Yoni'] }));
+  const act = (uid, body) => t.call(uid, 'POST', 'games/' + game.id + '/act', body);
+  const guest = game.players.find((p) => !p.userId).pid;
+  // Nothing to say until everyone is counted.
+  assert.equal(Core.results(game).chips, null);
+  // Four stacks of 33 chips went out: three players and one rebuy.
+  await act('a', { type: 'rebuy', pid: 'a', by: 1 });
+  await act('a', { type: 'count', pid: 'a', counts: { c0: 20, c1: 24, c2: 12, c3: 10 } });
+  await act('b', { type: 'count', pid: 'b', counts: { c0: 15, c1: 12, c2: 6, c3: 0 } });
+  const all = await act('a', { type: 'count', pid: guest, counts: { c0: 5, c1: 12, c2: 6, c3: 10 } });
+  const r = Core.results(all);
+  assert.deepEqual(r.offs, []);
+  assert.deepEqual(r.chips, { out: 132, counted: 132 });
+  // One Green short: the totals show it too.
+  const short = await act('a', { type: 'count', pid: guest, counts: { c0: 5, c1: 12, c2: 6, c3: 9 } });
+  assert.deepEqual(Core.results(short).chips, { out: 132, counted: 131 });
+  // A typed amount hides which chips someone held, so there is no chip total to give.
+  const typed = await act('b', { type: 'count', pid: 'b', amount: 1050 });
+  assert.equal(Core.results(typed).chips, null);
+  // Back to chips, then someone comes back in for another amount: the chips handed over for it aren't known.
+  await act('b', { type: 'count', pid: 'b', counts: { c0: 15, c1: 12, c2: 6, c3: 0 } });
+  const extra = await act('a', { type: 'rebuy', pid: guest, amount: 500 });
+  assert.equal(Core.results(extra).chips, null);
+});
+
 test('without an account the same rules run for one phone, minus friends', async () => {
   const t = setup();
   await t.store.cmd('SET', Core.K.user('me'), JSON.stringify({ id: 'me', username: '', name: 'You' }));

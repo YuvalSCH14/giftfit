@@ -555,6 +555,8 @@ label.chip:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
 .banner.good .banner-mark { background: var(--up-felt); color: #0e3323; }
 .banner.bad { border-color: rgba(242, 161, 153, 0.6); background: rgba(210, 70, 58, 0.2); }
 .banner.bad .banner-mark { background: var(--down-felt); color: #4a0f0b; }
+.banner.note { background: var(--on-felt-wash); }
+.banner.note .banner-mark { background: var(--warn-felt); color: #4a2c00; }
 .list { display: grid; align-content: start; padding-block: 4px; }
 .sheet .list { padding: 0; }
 .row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; padding: 6px 0; border: 0; border-top: 1px solid var(--rule); background: none; color: var(--ink); text-align: left; }
