@@ -108,7 +108,6 @@
   /* A name inside a sentence. A Hebrew or Arabic name next to a number or a dot would otherwise
    * pull them to its own side ("Next: 2 · Noa" for "Next: Noa · 2"). */
   function nm(name) { return '<bdi>' + esc(name) + '</bdi>'; }
-  function nmText(name) { return '\u2068' + name + '\u2069'; } // the same for plain text: a toast, a shared message
   function toast(msg) {
     var el = $('#toast');
     el.textContent = msg;
@@ -248,6 +247,11 @@
   var prefs = loadPrefs();
   var data = empty(); // what the backend last said: me, friends, games
   var solved = { options: [], problem: null };
+  // Set when the page was opened from a counting link (?s=<id>): { id, sheet: what the server said,
+  // game: that sheet as a game the count screen can draw, pid: who is counting, sent: { pid: what
+  // this phone sent for them }, error }. Then the page is a form and nothing else.
+  var form = null;
+  var FORM_ME = { id: '#form', username: '', name: '', code: '' };
   var ui = {
     screen: 'home', from: null, anim: '', gameId: null, sheet: null, sheetIn: false, count: null, cameFrom: '', boxEdit: false, boxCustom: false,
     boxCheck: false, dealing: false, dragging: false, stale: false, pop: false,
@@ -399,8 +403,8 @@
   }
 
   /* ── Who and what is on screen ───────────── */
-  function game() { return data.games.filter(function (g) { return g.id === ui.gameId; })[0] || null; }
-  function me() { return data.me; }
+  function game() { return form ? form.game : data.games.filter(function (g) { return g.id === ui.gameId; })[0] || null; }
+  function me() { return form ? FORM_ME : data.me; }
   function isHost(g) { return g.hostId === me().id; }
   function myPlayer(g) { return g.players.filter(function (p) { return p.userId === me().id; })[0] || null; }
   function playerOf(g, pid) { return g.players.filter(function (p) { return p.pid === pid; })[0] || null; }
@@ -416,8 +420,10 @@
   function chipText(value, values, cur, rate) {
     if (rate > 1) return fmtPoints((value * rate) / 100);
     var r = ratio(values);
-    return prefs.display === 'points' && r > 1 ? fmtNumber((value * r) / 100, 0) : money(value, cur);
+    return shownAs() === 'points' && r > 1 ? fmtNumber((value * r) / 100, 0) : money(value, cur);
   }
+  /* Cash or points: this phone's choice, or the host's when the page was opened from their link. */
+  function shownAs() { return form && form.sheet ? form.sheet.display : prefs.display; }
   function chipLabel(value, values, cur, rate) { return chipText(value, values, cur, rate) + (rate > 1 ? ' pts' : ''); }
   function gameValues(g) { return g.lines.map(function (l) { return l.value; }); }
   /* Colours handed out (a host can set one to 0 after the game is made). */
@@ -578,6 +584,7 @@
   }
   function frame(o) {
     var left = o.back ? '<button class="icon-btn glass" data-act="back" aria-label="Back">' + ICON.back + '</button>'
+      : o.bare ? '<span class="bar-pad"></span>'
       : '<span class="brand">' + ICON.spade + 'Poker Night</span>' +
         (ui.screen === 'home' ? '<button class="ver" data-act="check-update" aria-label="Version ' + esc(VERSION) + '. Tap to check for an update.">v' + esc(VERSION) + '</button>' : '');
     var mid = o.title != null ? '<div class="bar-title"><b>' + o.title + '</b>' + (o.sub ? '<small>' + o.sub + '</small>' : '') + '</div>'
@@ -763,6 +770,7 @@
   }
   function gameFrame(o) {
     var g = game();
+    if (form) return frame(Object.assign({ back: true, title: esc(g.name) }, o)); // opened from a counting link: nothing but the count
     return frame(Object.assign({
       back: true, title: esc(g.name), sub: isHost(g) ? '' : 'hosted by ' + esc(g.hostName),
       right: '<button class="icon-btn glass" data-act="sheet" data-sheet="menu" aria-label="More">' + ICON.more + '</button>',
@@ -947,9 +955,12 @@
       var dock;
       if (!open) dock = '<button class="btn primary big" data-act="go" data-to="settle">See the results</button>';
       else {
+        // A player's Cash out is their own count. The host's opens the list of everyone first: that is
+        // where a counting link is sent from and where the counts come in, with "Count my chips" as
+        // its main button, so the host's own count is one tap further and the link can go out before it.
         dock = '<div class="dock-row"><button class="btn" data-act="rebuy-start">Rebuy</button>' +
-          (mine && !mine.filled ? '<button class="btn primary big" data-act="count-for" data-pid="' + esc(mine.pid) + '">Cash out</button>'
-            : '<button class="btn primary big" data-act="go" data-to="settle">' + (r.done ? 'See who pays whom' : 'See who’s left') + '</button>') + '</div>';
+          (mine && !mine.filled && !isHost(g) ? '<button class="btn primary big" data-act="count-for" data-pid="' + esc(mine.pid) + '">Cash out</button>'
+            : '<button class="btn primary big" data-act="go" data-to="settle">' + (r.done ? 'See who pays whom' : mine && !mine.filled ? 'Cash out' : 'See who’s left') + '</button>') + '</div>';
       }
       return gameFrame({
         body: '<div class="felt-wrap' + (n > 10 ? ' full' : '') + '"><div class="felt" id="felt" data-seats="' + n + '">' + html + '</div></div><p class="felt-hint">' + esc(hint) + '</p>',
@@ -1009,18 +1020,23 @@
       var mine = myRow(g, r);
 
       if (!r.done) {
+        var via = (prefs.sheets[g.id] || {}).via || {};
         var waitingFor = r.rows.filter(function (x) { return !x.filled; });
         var title = waitingFor.length === 1 ? 'Waiting for ' + (isMine(g, byPid[waitingFor[0].pid]) && me().username ? 'you' : esc(waitingFor[0].name)) : 'Waiting for ' + waitingFor.length + ' players';
         var rows = r.rows.map(function (x, i) {
           var p = byPid[x.pid], editable = canEdit(g, p);
           var right = x.filled ? '<span class="tick">&#10003;</span>' : editable ? '<span class="tag">Count</span>' : '<span class="waiting">waiting</span>';
           return '<' + (editable ? 'button data-act="count-for" data-pid="' + esc(x.pid) + '"' : 'div') + ' class="row" style="--n:' + i + '">' + avatar(p.name, 'sm') +
-            '<span class="row-name"><b>' + esc(nameOf(g, p)) + '</b><small>' + (x.filled ? 'counted' : 'in for ' + esc(money(x.paid, cur))) + '</small></span>' + right + '</' + (editable ? 'button' : 'div') + '>';
+            '<span class="row-name"><b>' + esc(nameOf(g, p)) + '</b><small>' + (x.filled ? (via[x.pid] ? 'sent their count' : 'counted') : 'in for ' + esc(money(x.paid, cur))) + '</small></span>' + right + '</' + (editable ? 'button' : 'div') + '>';
         }).join('');
+        // Friends who don't have the app count from a link the host sends to the group. Beside the main
+        // button, host only; on a narrow phone the words shrink to "Send a link" so both stay on one line.
+        var send = host && open ? '<button class="btn link-btn" data-act="send-link"' + (ui.linking ? ' disabled' : '') + '><span class="long">Send a counting link</span><span class="short">Send a link</span></button>' : '';
+        var main = mine && !mine.filled && open ? '<button class="btn primary big" data-act="count-for" data-pid="' + esc(mine.pid) + '">Count my chips</button>'
+          : '<button class="btn primary big" data-act="back">Back to the table</button>';
         return gameFrame({
-          body: '<h1>' + title + '</h1><p class="lede">' + (host ? 'Tap a player to count their chips for them.' : 'Everyone counts their own chips.') + '</p><div class="panel list scroll">' + rows + '</div>',
-          dock: mine && !mine.filled && open ? '<button class="btn primary big" data-act="count-for" data-pid="' + esc(mine.pid) + '">Count my chips</button>'
-            : '<button class="btn primary big" data-act="back">Back to the table</button>',
+          body: '<h1>' + title + '</h1><p class="lede">' + (!host ? 'Everyone counts their own chips.' : linkOut(g) ? 'Counts sent from your link land here. Tap a player to count for them.' : 'Tap a player to count their chips for them.') + '</p><div class="panel list scroll">' + rows + '</div>',
+          dock: send ? '<div class="dock-row">' + send + main + '</div>' : main,
         });
       }
 
@@ -1130,6 +1146,41 @@
       return frame({
         right: accountButton(), tabs: true,
         body: '<h1>Stats</h1>' + segmented('history', [['board', 'Profit'], ['wins', 'Wins'], ['nights', 'Games']]) + (vacant || '<div class="panel list scroll">' + inner + '</div>'),
+      });
+    },
+
+    /* A page opened from a counting link. First: who are you? Everyone at the table except the
+     * host, whoever is counted already marked so nobody taps another person's name by mistake. */
+    formwho: function () {
+      var s = form.sheet;
+      if (!s) {
+        return frame({
+          bare: true, title: '',
+          body: form.error === 'gone' ? '<div class="center"><h1>This link has ended</h1><p class="lede">A counting link works for a day, or until the night is finished. Ask the host for a new one.</p></div>'
+            : form.error ? '<div class="center"><h1>Can’t open the game</h1><p class="lede">' + esc(form.error) + '</p></div>'
+              : '<div class="center"><p class="lede scan-busy" role="status"><i class="spin"></i>Opening the game…</p></div>',
+          dock: form.error && form.error !== 'gone' ? '<button class="btn primary big" data-act="form-retry">Try again</button>' : '',
+        });
+      }
+      var tiles = s.players.map(function (p) {
+        return '<button class="tile' + (p.done ? ' done' : '') + '" data-act="form-pick" data-pid="' + esc(p.pid) + '"' + (p.done ? ' aria-label="' + esc(p.name) + ', already counted"' : '') + '>' +
+          avatar(p.name, '', p.done ? '<span class="done-badge">&#10003;</span>' : '') + '<small>' + esc(p.name) + '</small></button>';
+      }).join('');
+      return frame({
+        bare: true, title: esc(s.name),
+        body: '<h1>Who are you?</h1><p class="lede">Tap your name to count your chips.</p><div class="tiles who scroll">' + tiles + '</div>',
+      });
+    },
+    /* After Done: it was sent, what was sent, and how to put it right. */
+    formsent: function () {
+      var g = form.game, p = g && playerOf(g, form.pid), sent = p && form.sent[p.pid];
+      if (!sent) return screens.formwho();
+      return frame({
+        bare: true, title: esc(g.name),
+        body: '<div class="center"><span class="sent-mark" aria-hidden="true">&#10003;</span><h1>Sent</h1>' +
+          '<p class="lede"><b>' + nm(p.name) + '</b>, your count is with the host:<br>' + sent.html + '</p>' +
+          '<p class="fine">Wrong number? Count again. The last one you send is the one that counts.</p></div>',
+        dock: '<button class="btn big" data-act="form-again">Count again</button><button class="felt-link" data-act="form-who">Not ' + nm(p.name) + '? Pick another name</button>',
       });
     },
 
@@ -1330,6 +1381,12 @@
       var actions = '';
       if (edit) actions += '<button class="btn" data-act="count-for" data-pid="' + esc(p.pid) + '">Count chips</button>';
       return html + '<div class="sheet-actions">' + actions + '<button class="btn primary" data-act="close-sheet">Done</button></div>';
+    },
+    /* The counting link took a moment to make, and by then the phone no longer lets the page open
+     * its share sheet unasked: one more tap does it. */
+    linkready: function () {
+      return '<h2>The link is ready</h2><p class="sheet-note">Send it to the group. Everyone taps their name and counts their own chips. It works for 24 hours.</p>' +
+        '<div class="sheet-actions"><button class="btn" data-act="close-sheet">Cancel</button><button class="btn primary" data-act="share-ready">Send it</button></div>';
     },
     /* The "+" tile in the players step: one field. */
     newname: function () {
@@ -1542,6 +1599,7 @@
     ui.sheet = null;
     ui.error = '';
     render();
+    if (screen === 'settle') watchSheet();
   }
   /* Moving between the three tabs slides the way the tabs are laid out: the old page leaves as
    * the new one arrives. "swipe" is where a finger let go: { dx: how far it had dragged, w: the
@@ -1653,10 +1711,15 @@
     if (!g || !el || !ui.count) return;
     var p = playerOf(g, ui.count.pid), out = countValue();
     if (!p || isNaN(out)) { el.innerHTML = '<span>Worth</span><b>&ndash;</b>'; return; }
-    var net = out - Core.paidIn(g, p), counts = countChips(), values = gameValues(g);
-    var points = counts && (g.rate > 1 || (prefs.display === 'points' && ratio(values) > 1))
+    var net = out - Core.paidIn(g, p);
+    el.innerHTML = '<span>' + worthHtml(g, countChips(), out) + '</span>' + (form ? '' : '<b class="' + netClass(net) + '">' + esc(netText(net, g.currency)) + '</b>');
+  }
+  /* "1,845 points · worth ₪92.25" at a table that reads its chips in points, else "Worth ₪92.25". */
+  function worthHtml(g, counts, out) {
+    var values = gameValues(g);
+    var points = counts && (g.rate > 1 || (shownAs() === 'points' && ratio(values) > 1))
       ? '<b>' + esc(chipText(Core.faceTotal(g, counts), values, g.currency, g.rate)) + '</b> points · worth ' : 'Worth ';
-    el.innerHTML = '<span>' + points + '<b>' + esc(money(out, g.currency)) + '</b></span><b class="' + netClass(net) + '">' + esc(netText(net, g.currency)) + '</b>';
+    return points + '<b>' + esc(money(out, g.currency)) + '</b>';
   }
   /* ── Scanning chips ─────────────────────────
    * One photo, then the phone can go down. The server says where the stacks are (Claude), this
@@ -1678,6 +1741,7 @@
     return scanInfo;
   }
   function canScan(g) {
+    if (form) return !!(form.sheet && form.sheet.scan); // from a counting link: only when the host has an account to scan on
     var info = g && scanStatus();
     return !!(info && info.allowed);
   }
@@ -1793,6 +1857,7 @@
     var data = function (canvas, quality) { return canvas.toDataURL('image/jpeg', quality).split(',')[1]; };
     var post = function (path, body) {
       body.gameId = opts.gameId || null; body.type = 'image/jpeg';
+      if (form) body.sheet = form.id; // nobody is signed in on a friend's phone: the host's link vouches for the scan
       return remote('POST', path, body).then(unwrap);
     };
     var stop = function (error) { return error && (error.status === 0 || error.status === 401 || error.status === 403 || error.status === 503); };
@@ -1863,7 +1928,7 @@
     var job = ui.scanJob = { pid: c.pid, gameId: g.id };
     render();
     var colours = g.lines.map(function (l) { return { id: l.id, name: l.name }; });
-    scanPhoto(photo, colours, { limit: 16000, gameId: g.id }).then(function (r) {
+    scanPhoto(photo, colours, { limit: 16000, gameId: form ? null : g.id }).then(function (r) {
       if (ui.scanJob !== job) return;
       ui.scanJob = null;
       var counts = {};
@@ -2178,9 +2243,11 @@
       body.counts = {};
       g.lines.forEach(function (l) { body.counts[l.id] = parseInt(c.counts[l.id], 10) || 0; });
     }
+    if (form) return sendCount(body);
     act(body).then(function (done) {
       if (!done) return;
       ui.count = null;
+      hostCounted(done, c.pid);
       // The counting round: on to the next player the host has to count, without going back to
       // the list in between. The list (or the results, once everyone is counted) comes at the end.
       var next = done.players ? roundAfter(done, c.pid)[0] : null;
@@ -2190,6 +2257,151 @@
       go('count');
     });
   }
+  /* ── A counting link for friends who don't have the app ──
+   * The host sends the group a link. Behind it the server keeps a count sheet (api/sheet.js): names,
+   * colours and values, never the game. Friends tap their name and count; this phone, while it is
+   * on the waiting list or counting someone, asks the sheet every few seconds what has been sent and
+   * saves each count as that player's own (the same 'count' the host could have typed), so it works
+   * with no account. prefs.sheets remembers the sheet of each game: its id, the key that proves this
+   * phone made it, and for each player the time of the last count taken in (seen), whether their
+   * count came from the link (via) and when the host last counted them here (own).
+   */
+  function sheetFacts(g) {
+    var filled = {}, mine = myPlayer(g);
+    Core.results(g).rows.forEach(function (x) { filled[x.pid] = x.filled; });
+    return {
+      name: g.name, currency: g.currency, buyIn: g.buyIn, rate: g.rate || null, display: prefs.display,
+      lines: g.lines.map(function (l) { return { id: l.id, name: l.name, color: l.color, value: l.value, perPlayer: l.perPlayer }; }),
+      // everyone but the host, who counts here
+      players: g.players.filter(function (p) { return !mine || p.pid !== mine.pid; }).map(function (p) { return { pid: p.pid, name: p.name, filled: !!filled[p.pid] }; }),
+    };
+  }
+  var sheetAsk = {}; // one request at a time for each game
+  /* Brings a game's count sheet up to date and takes in what has been sent. make: create the sheet
+   * if there is none yet. Resolves with this phone's record of the sheet, or null. */
+  function syncSheet(g, make) {
+    var gid = g.id, rec = prefs.sheets[gid];
+    if (rec && !linkOut(g)) { delete prefs.sheets[gid]; rec = null; savePrefs(); } // its day is over
+    if (!rec && !make) return Promise.resolve(null);
+    if (sheetAsk[gid]) return sheetAsk[gid];
+    var body = { sheet: sheetFacts(g) };
+    if (rec) { body.id = rec.id; body.key = rec.key; }
+    var done = function () { delete sheetAsk[gid]; };
+    sheetAsk[gid] = remote('POST', 'sheets', body).then(unwrap).then(function (d) {
+      rec = prefs.sheets[gid] || (prefs.sheets[gid] = { id: d.id, key: d.key, at: Date.now(), seen: {}, via: {}, own: {} });
+      rec.skew = d.now - Date.now(); // the server's clock against this phone's, to tell older from later
+      savePrefs();
+      return takeCounts(gid, d.counts || {}).then(function () { return rec; });
+    }, function (error) {
+      if (error.status === 404 || error.status === 403) { delete prefs.sheets[gid]; savePrefs(); } // ended: the next tap makes a new one
+      throw error;
+    });
+    sheetAsk[gid].then(done, done);
+    return sheetAsk[gid];
+  }
+  /* Saves each newly sent count as that player's. A count sent before the host last counted that
+   * player here is older than the host's correction and is left alone; one sent after it wins. */
+  function takeCounts(gid, counts) {
+    var rec = prefs.sheets[gid], chain = Promise.resolve(), took = false;
+    Object.keys(counts).forEach(function (pid) {
+      var c = counts[pid];
+      if (!rec || !c || !(c.at > (rec.seen[pid] || 0))) return;
+      rec.seen[pid] = c.at;
+      if (c.at <= ((rec.own || {})[pid] || 0)) return;
+      chain = chain.then(function () {
+        return call('POST', 'games/' + gid + '/act', c.counts ? { type: 'count', pid: pid, counts: c.counts } : { type: 'count', pid: pid, amount: c.amount });
+      }).then(function (g) {
+        putGame(g);
+        rec.via[pid] = true;
+        took = true;
+      }, function () { /* that player has left, or the night is finished: nothing to save it to */ });
+    });
+    return chain.then(function () {
+      savePrefs();
+      if (took) softRender();
+    });
+  }
+  /* While the host is on the waiting list or counting someone, with a link out: look at the sheet. */
+  function watchSheet() {
+    var g = !form && game();
+    if (g && isHost(g) && g.status === 'play' && linkOut(g) && ['settle', 'count'].indexOf(ui.screen) >= 0) syncSheet(g).catch(function () { /* next time */ });
+  }
+  /* The host counted this player here: later than anything sent from the link so far. */
+  function hostCounted(g, pid) {
+    var rec = g && prefs.sheets[g.id];
+    if (!rec) return;
+    rec.own = rec.own || {};
+    rec.own[pid] = Date.now() + (rec.skew || 0);
+    delete rec.via[pid];
+    savePrefs();
+  }
+  /* The night is finished or the game deleted: the link ends with it. */
+  function endSheet(gid) {
+    var rec = prefs.sheets[gid];
+    if (!rec) return;
+    delete prefs.sheets[gid];
+    savePrefs();
+    remote('POST', 'sheets', { id: rec.id, key: rec.key, closed: true }); // if this doesn't arrive, the sheet runs out by itself
+  }
+  function shareLink(g) {
+    var rec = prefs.sheets[g.id];
+    if (!rec) return;
+    var text = 'Count your chips for “' + g.name + '”: ' + appUrl() + '?s=' + rec.id;
+    if (!window.matchMedia('(pointer: coarse)').matches || !navigator.share) return copyText(text);
+    navigator.share({ text: text }).catch(function (err) {
+      if (err && err.name === 'AbortError') return; // they closed the share sheet themselves
+      openSheet({ type: 'linkready', text: text });
+    });
+  }
+
+  /* ── The other end of the link: a friend's phone ── */
+  function loadForm() {
+    return remote('GET', 'sheets/' + form.id).then(unwrap).then(function (d) {
+      var was = JSON.stringify(form.sheet);
+      form.sheet = d;
+      form.error = '';
+      form.game = formGame();
+      if (was !== JSON.stringify(d) && ui.screen === 'formwho') softRender();
+    }, function (error) {
+      if (error.status === 404) { form.sheet = null; form.error = 'gone'; } else if (!form.sheet) form.error = error.message || 'Check your connection and try again.';
+      if (ui.screen === 'formwho' || error.status === 404) { if (error.status === 404 && ui.screen !== 'formwho') go('formwho', 'fade'); else softRender(); }
+    });
+  }
+  /* The sheet as a game, so the count screen draws it with the code it draws every count with. */
+  function formGame() {
+    var s = form.sheet;
+    return {
+      id: 'sheet', name: s.name, hostId: null, hostName: '', currency: s.currency, buyIn: s.buyIn, rate: s.rate, lines: s.lines, status: 'play', dealer: null,
+      players: s.players.map(function (p) { return { pid: p.pid, userId: p.pid === form.pid ? FORM_ME.id : null, name: p.name, rebuys: 0, counts: null, amount: null }; }),
+    };
+  }
+  function startFormCount(pid) {
+    form.pid = pid;
+    form.game = formGame();
+    var was = form.sent[pid], c = { pid: pid, mode: was ? was.mode : 'chips', counts: {}, amount: was ? was.amount : '' };
+    form.game.lines.forEach(function (l) { c.counts[l.id] = was && was.counts ? was.counts[l.id] : ''; });
+    ui.count = c;
+    ui.cameFrom = 'formwho';
+    go('count');
+  }
+  function sendCount(body) {
+    var g = form.game, c = ui.count;
+    if (ui.busy) return;
+    ui.busy = true;
+    remote('POST', 'sheets/' + form.id + '/count', body.counts ? { pid: c.pid, counts: body.counts } : { pid: c.pid, amount: body.amount }).then(unwrap).then(function () {
+      ui.busy = false;
+      var counts = c.mode === 'chips' ? countChips() : null;
+      form.sent[c.pid] = { mode: c.mode, counts: Object.assign({}, c.counts), amount: c.amount, html: worthHtml(g, counts, countValue()) };
+      ui.count = null;
+      go('formsent');
+      loadForm();
+    }, function (error) {
+      ui.busy = false;
+      if (error.status === 404) return loadForm(); // the link ended while they were counting
+      oops(error);
+    });
+  }
+
   /* Who the host counts after the player with this pid, in order (Core.toCount); nobody for anyone
    * who is not the host. With a counting link out, the host's own count leads back to the list
    * instead: that is where the friends' counts are coming in, and the round starts from there. */
@@ -2265,6 +2477,7 @@
       go(el.dataset.to, TABS.indexOf(el.dataset.to) >= 0 ? 'fade' : 'fwd');
     },
     back: function () {
+      if (form) return go('formwho', 'back');
       var s = ui.screen, list = steps(), at = list.indexOf(s);
       if (s === 'box' && ui.boxCustom) { leaveEditor(false); ui.anim = 'back'; return render(); } // back without saving: as it was
       if (s === 'box' && ui.boxEdit) { ui.boxEdit = false; return go('buyin', 'back'); } // came from the buy-in's options
@@ -2546,17 +2759,48 @@
       var finish = function () {
         act({ type: 'close' }).then(function (done) {
           render();
-          if (done) toast('Saved to Stats');
+          if (done) { endSheet(g.id); toast('Saved to Stats'); }
         });
       };
       if (r.diff === 0) return finish();
       ask('Finish with the chips ' + money(Math.abs(r.diff), g.currency) + (r.diff > 0 ? ' over?' : ' short?'), 'The payments won’t square up exactly. You can reopen the game later to fix it.', 'Finish anyway', finish);
     },
     'reopen-game': function () { ui.sheet = null; act({ type: 'reopen' }).then(function () { go('table', 'fade'); }); },
+    /* The waiting list's second button. The first time it makes the count sheet, then hands the
+     * link to the phone's share sheet; after that it is the same link, straight away. */
+    'send-link': function () {
+      var g = game();
+      if (!g || ui.linking) return;
+      if (linkOut(g)) { shareLink(g); return void syncSheet(g).catch(function () { /* the next look will do */ }); }
+      ui.linking = true;
+      render();
+      syncSheet(g, true).then(function () {
+        ui.linking = false;
+        render();
+        shareLink(g);
+      }, function (error) {
+        ui.linking = false;
+        render();
+        oops(error);
+      });
+    },
+    'share-ready': function () { var text = ui.sheet && ui.sheet.text; closeSheet(); shareText(text); },
+    /* On a page opened from a counting link. */
+    'form-pick': function (el) {
+      var p = form.sheet && form.sheet.players.filter(function (x) { return x.pid === el.dataset.pid; })[0];
+      if (!p) return;
+      var start = function () { startFormCount(p.pid); };
+      // Someone already counted: fine if it is this person correcting themself, a slip if it is someone else's name.
+      if (p.done && !form.sent[p.pid]) return ask(p.name + ' is already counted', 'Count again only if you are ' + p.name + ' and the number is wrong.', 'Count again', start, true);
+      start();
+    },
+    'form-again': function () { if (form.pid) startFormCount(form.pid); },
+    'form-who': function () { go('formwho', 'back'); loadForm(); },
+    'form-retry': function () { form.error = ''; render(); loadForm(); },
     'delete-game': function () {
       var g = game();
       ask('Delete this game?', '“' + g.name + '” disappears for everyone in it. This can’t be undone.', 'Delete', function () {
-        act({ type: 'delete' }).then(function (done) { if (done) { go('home', 'back'); toast('Game deleted'); } });
+        act({ type: 'delete' }).then(function (done) { if (done) { endSheet(g.id); go('home', 'back'); toast('Game deleted'); } });
       });
     },
     'leave-game': function () {
@@ -2901,13 +3145,18 @@
     });
   }
   setInterval(function () {
-    if (!prefs.signedIn || document.hidden) return;
+    if (document.hidden) return;
     ticks++;
+    if (form) { if (ui.screen === 'formwho' && !ui.sheet && ticks % 4 === 0) loadForm(); return; }
+    watchSheet();
+    if (!prefs.signedIn) return;
     if (['table', 'count', 'settle'].indexOf(ui.screen) >= 0 && game()) pollGame();
     else if (['home', 'friends', 'history', 'players'].indexOf(ui.screen) >= 0 && ticks % 3 === 0) refresh().catch(function () { /* try again next time */ });
   }, 4000);
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) closeScanner(); // the phone stops the camera anyway
+    if (!document.hidden && form) return void (ui.screen === 'formwho' && loadForm());
+    if (!document.hidden) watchSheet();
     if (!document.hidden && prefs.signedIn) refresh().catch(function () { /* try again next time */ });
   });
 
@@ -2921,25 +3170,34 @@
       savePrefs();
       try { history.replaceState(null, '', location.pathname); } catch (e) { /* the link just stays in the bar */ }
     }
+    // A counting link: this page is a form for one game's chips, whoever's phone it is. It stays in
+    // the address so that reloading comes back to the form, and nothing of this phone's own games is touched.
+    if (/^[a-z0-9]{16,40}$/.test(q.get('s') || '')) form = { id: q.get('s'), sheet: null, game: null, pid: null, sent: {}, error: '' };
   })();
 
   if (prefs.signedIn) {
     try { data = Object.assign(empty(), JSON.parse(localStorage.getItem(CACHE_KEY))); } catch (e) { data = empty(); }
   }
-  if (prefs.pending && !prefs.signedIn) ui.screen = 'account';
-  else {
-    try { // an update just reloaded the page: come back to the tab that was open
-      var tabWas = sessionStorage.getItem(TAB_KEY);
-      sessionStorage.removeItem(TAB_KEY);
-      if (TABS.indexOf(tabWas) >= 0) ui.screen = tabWas;
-    } catch (e) { /* start on Play */ }
+  if (form) { // opened from a counting link: the form, and nothing of this phone's own games
+    ui.screen = 'formwho';
+    render();
+    loadForm();
+  } else {
+    if (prefs.pending && !prefs.signedIn) ui.screen = 'account';
+    else {
+      try { // an update just reloaded the page: come back to the tab that was open
+        var tabWas = sessionStorage.getItem(TAB_KEY);
+        sessionStorage.removeItem(TAB_KEY);
+        if (TABS.indexOf(tabWas) >= 0) ui.screen = tabWas;
+      } catch (e) { /* start on Play */ }
+    }
+    render();
+    refresh().then(function () {
+      if (!followLink()) softRender();
+    }, function (error) {
+      if (error.status !== 401) toast(error.message);
+    });
   }
-  render();
-  refresh().then(function () {
-    if (!followLink()) softRender();
-  }, function (error) {
-    if (error.status !== 401) toast(error.message);
-  });
 
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     /* A new version is shown as soon as it is safe to: on one of the three tabs, with nothing

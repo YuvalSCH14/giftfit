@@ -64,6 +64,79 @@ game.
   together with a fuller text (`resultsText`). A phone that can't share a file sends the text alone;
   a computer saves the picture as a file and copies the text. Names are drawn apart from the arrow,
   and the text has left-to-right marks round it, so "A → B" reads right with Hebrew names.
+- The host alone (v32, owner's request 1 Dec 2026: "my friends don't install the app, so I run the
+  whole night from my own phone"). Planned with the owner as a page of mock-ups ("Poker Night למארח
+  לבד"); four things were built, and all of them work with no account unless it says otherwise.
+  - Remembered people. In the players step, under the number, a tile for every friend with an
+    account and then for every name that played in this phone's nights without one
+    (`Core.regulars`: "Player 3" and "Guest" are nobody, "omer" and " Omer" are one person as in
+    `Core.standings`, most nights first and that order never jumps). There is no list to manage.
+    The first time set-up opens after a game the table starts as that game ended, late arrivals
+    included (`recallTable`; `prefs.names`, `prefs.count`, `prefs.lastTable`). Ticking seats someone
+    in a seat nobody named, else the number goes up by one; unticking takes the seat away, for
+    friends with accounts too (before v32 it left the number alone). A "+" tile opens one field and
+    the name is added ticked (`prefs.added` until it has been in a game). The big − and + are for
+    seats without a name ("Player 6"). The title is "Who's playing?" once there are tiles; a new host
+    sees the old screen plus an "Add a name" tile. The same tiles are in the "Add a player" sheet,
+    minus everyone at the table. A player's sheet in Stats has "Don't suggest for new games"
+    (`prefs.hidden`; the link then offers to suggest them again, and typing the name with "+" brings
+    them back too).
+    Settled while building: with every seat named, − does nothing useful, so it says "Untick
+    whoever isn't playing" instead of going grey. Hiding someone who is ticked takes their seat with
+    them. A typed name that never made it into a game is dropped when the game is created.
+  - A counting link. On the waiting list (`screens.settle` while not everyone is counted) the host
+    has a second button beside the main one, "Send a counting link" ("Send a link" under 390px,
+    where both would not fit on one line). It opens the phone's share sheet. The server keeps only
+    a count sheet (`api/sheet.js`, tests in `test/sheet.test.js`): the game's name, the players'
+    names, the colours and values, what the total line needs and the counts sent. Never the game, so
+    it needs no account. 22 random characters, 24 hours, keys `pn:sheet:` and `pn:sheetc:`, limits per
+    address, per sheet and per day. The link is the same site with `?s=<id>`: "Who are you?" (everyone
+    but the host; whoever is counted is faded and ticked, and tapping them asks first), then the
+    count screen from the same code (`form` in `app.js` stands in for the game), then "Sent". Sending
+    again is allowed and the last one counts. The owner's two decisions: counts come in straight
+    away, with no "done" button (the host's phone asks the sheet every 4 seconds while it is on the
+    list or counting someone, and saves each count with the ordinary `count` action; the row then
+    says "sent their count"); and a friend can scan from the link only when the host is signed in,
+    against the host's daily allowance (`photo/*` with `sheet`). Rebuys are not in the form. The host
+    can still count or correct anyone; a count sent before the host's correction never undoes it
+    (`prefs.sheets[gameId].own`, compared on the server's clock), one sent after it wins. Finishing
+    or deleting the game ends the link.
+  - A counting round. When the host taps Done on a count the next player they have to count opens
+    straight away (`Core.toCount`: the host's own seat and players without an account, in table
+    order, coming back round to the seats before), with "Next: Noa · 2 left" above the buttons. The
+    list, or the results once everyone is counted, comes when nobody is left. The back arrow leaves
+    the round for the list. Friends with accounts are passed over, and so is anyone who sent a count.
+  - "Every chip is accounted for · 1,200 of 1,200": a green line on the results, in the shared
+    picture and in the shared text, when every colour comes back exactly as it went out
+    (`Core.results().chips`, null unless everyone was counted in chips and nobody came back in for
+    another amount). Why it exists: the friends don't trust the scan (see below), and what vouches
+    for a count is the chips adding up, not the scan saying so.
+  Two things about the flow that were not in the request, found when checking it (25 Nov rule):
+  - The waiting list could only be reached after the host's own count, so the new button was a
+    "back" away from where the host is when the night ends. The host's "Cash out" on the table now
+    opens the list first ("Count my chips" is its main button). That is one tap more for the host's
+    own count, once a night, and the link can go out before it. A player's Cash out is unchanged.
+  - With a link out, Done on the host's own count comes back to the list instead of jumping to the
+    next player: the friends are counting themselves just then, and the list is where their counts
+    land. Counting anyone else carries the round on as asked.
+  Not built, on purpose (the owner's list): keeping the scan photos, the "Chip photos" button, the
+  scan's track record, the league table picture, "same game again", joining a name to an account.
+  Also not built, and worth asking before doing: the plan's "photo, next, photo, next, with the
+  counts running in the background". Today a scan fills the boxes and a person taps Done; saving a
+  scan nobody looked at would go against "a wrong count that claims to be sure is the one
+  unacceptable outcome", so in the round the host still waits for each scan.
+- The polish (v32, 1 Dec 2026, "polish the app entirely and make it better UI-wise"; the owner gave
+  full trust on the look and opened the flow rules for it). The look stayed: ivory on felt. What
+  changed: the table is a long table with round ends and the seats are spaced evenly round its rail
+  from its real size (`onRail`, `placeSeats`), with name plates and a few chips by the pot; the
+  results lead with who won the most, on the host's own phone too; Stats rows have the name and
+  number on top and a full-width bar under them; rows of choices are a sunken track with a thumb
+  that glides (`segHtml`); one dark button per sheet; a sheet's bottom buttons stay in reach when it
+  is long; toasts rise above the bottom buttons instead of over the game's name; empty lists are
+  said on the felt; small targets answer over 44px; the shared picture is redrawn to match. Nothing
+  in the existing flow was moved for the polish. Avatars show "P12", not "P1", for "Player 12".
+  Names go through `nm()` (a `<bdi>`) wherever they sit in a sentence, so a Hebrew name does not
+  drag the number next to it to the wrong side.
 - Rarely used things live in the menu or a sheet, not on the main screens.
 - Problems are shown where they are (the field that is wrong), not as a separate screen.
 - Plain words. No poker or software jargon where a normal word will do.
@@ -110,21 +183,19 @@ v16 and v17 took three photos and compared stacks across them. Three looks at on
 independent than three photos, so they may agree on a wrong count more often. Not yet measured;
 if it shows up, add a second photo back rather than trusting one look.
 
-Scan test (v20, test version, owner's request 30 Nov 2026): a fourth tab, "Test", has two scan
-buttons, Claude and Gemini. Both run the same pipeline as a cash-out scan (`scanPhoto` in `app.js`)
-with `provider` sent to `/api/photo/*`, but without the 16-second limit per stack (60 s), and show
-the seconds from photo to count. The player marks each count Right or Wrong; a scoreboard per
-model adds them up. Results stay on the phone (`pokernight.lab`). It counts the colours of the game
-in play (else the last game, else the chip set). Gemini needs `GEMINI_API_KEY` in Vercel and uses
-`gemini-4-argon` unless `GEMINI_MODEL` says otherwise; Gemini is asked for boxes in its own 0-1000
-format. Remove the tab (`'lab'` in `TABS`, `screens.lab`, the `lab-*` actions and styles) when the
-test is over.
+Scan test (v20 to v31): a fourth tab, "Test", ran the same scan with Claude or Gemini and timed it.
+The owner called the test over on 1 Dec 2026 and the tab went in v32, with its results on the phone
+(`pokernight.lab`). What is left of it is on the server only: `/api/photo/*` still takes
+`provider: 'gemini'` (`GEMINI_API_KEY`, `GEMINI_MODEL`) and its tests still run. The page never sends
+it. Take that out too if nobody asks for Gemini again.
 
 The owner's rule for this feature: what matters is how long the player is busy (a few seconds),
 not what happens behind it. A wrong count that claims to be sure is the one unacceptable outcome.
 
 Who can use it (v19, owner's request 29 Nov 2026): everyone signed in, in every game. There is
-no scan code any more. It costs roughly 25 to 30 cents of API credit per scan; the only limits
+no scan code any more. Since v32 a friend with no account can also scan from the host's counting
+link, when the host is signed in: the request carries the sheet's id and runs on the host's account
+and daily allowance (and no more than 400 photo calls a day per link). It costs roughly 25 to 30 cents of API credit per scan; the only limits
 are the daily caps in `api/photo.js` (500 Claude calls per account, 3,000 for everyone together;
 a scan is about 2 + 3 per stack). It needs an account and signal; it does not work in
 single-phone mode.
@@ -140,9 +211,13 @@ delete accounts). Second live check (v23, 30 Nov 2026, scan_test_d62b, four phot
 stacks): every count returned was right, but 8 of 22 stacks came back unread at the 16-second
 limit. Server logs showed no errors: a hard leaning stack took Claude 16 to 30 s per look, and the
 cut-outs, all sent at once, reached the server spread over 8 to 13 s (partly the test machine's
-network, maybe not a phone's). Not yet
-measured on real chips through a real phone camera. The owner tried the older on-phone scanner
+network, maybe not a phone's). The owner tried the older on-phone scanner
 on real chips and it never finished, which is why this replaced it.
+
+On real chips, in a real game (told by the owner, 1 Dec 2026): the scan was right 3 times out of 3,
+and the friends who counted by hand got it wrong several times and took much longer. They still
+don't trust it. That is why v32 says "Every chip is accounted for" when the colours add up: the
+chips in the box vouch for the counts, whoever or whatever made them.
 
 History, for context: `chipcount.js` (kept in the repository with its tests, not loaded by the
 app) was an on-phone reader that counted chip edges without any API. It was exact on clean
