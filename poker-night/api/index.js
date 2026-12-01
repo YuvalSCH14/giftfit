@@ -15,6 +15,7 @@ const SESSION_SECONDS = 60 * 60 * 24 * 90;
 const MAX_BODY = 64 * 1024;
 const MAX_PHOTO_BODY = 5 * 1024 * 1024; // one photo, for counting chips
 const Photo = require('./photo.js');
+const Sheet = require('./sheet.js');
 const K = Core.K;
 const cred = (id) => 'pn:cred:' + id; // salt + password hash; never read by core.js
 const session = (hashed) => 'pn:session:' + hashed;
@@ -147,7 +148,26 @@ async function route(req, store) {
     return { status: 200, body: { ok: true }, cookies: [cookie('', 0)] };
   }
 
-  const userId = token ? await store.cmd('GET', session(sha256(token))) : null;
+  let userId = token ? await store.cmd('GET', session(sha256(token))) : null;
+  // The count sheet behind a counting link: made by a host who may have no account, and opened by
+  // friends who have none. See sheet.js for who may do what.
+  const sheet = /^sheets(?:\/([a-z0-9]{1,40})(\/count)?)?$/.exec(req.path);
+  if (sheet) {
+    const ctx = { store, body, fail, limit, userId, ip: req.ip, env: process.env, rid, now: Date.now() };
+    if (req.method === 'POST' && !sheet[1]) return Sheet.put(ctx);
+    if (req.method === 'GET' && sheet[1] && !sheet[2]) return Sheet.get(ctx, sheet[1]);
+    if (req.method === 'POST' && sheet[2]) return Sheet.count(ctx, sheet[1]);
+    fail(404, 'not_found', 'No such thing.');
+  }
+  // A friend scanning from a counting link has no account: the scan runs on the host's, against
+  // the host's daily allowance, and only if the host has one.
+  if (req.method === 'POST' && req.path.indexOf('photo/') === 0 && typeof body.sheet === 'string') {
+    const host = await Sheet.hostOf(store, body.sheet);
+    if (!host) fail(404, 'no_sheet', Sheet.GONE);
+    if (!host.hostId) fail(403, 'no_scan', 'Scanning isn’t on for this game. Type the numbers in instead.');
+    await limit('sheet:scan:' + body.sheet, 400, 86400);
+    userId = host.hostId;
+  }
   if (!userId) fail(401, 'signed_out', 'Sign in to carry on.');
   if (req.method === 'POST' && req.path.indexOf('photo/') === 0) {
     const photo = { 'photo/find': Photo.find, 'photo/count': Photo.count, 'photo/status': Photo.status }[req.path];

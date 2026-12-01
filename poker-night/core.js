@@ -202,17 +202,22 @@
     var done = waiting === 0;
     // When every count was made in chips, say which colours are over or short. Not when someone
     // bought back in for another amount: which chips they were handed is not known.
-    var offs = [];
+    // chips: how many chips were handed out and how many came back, under the same conditions; null
+    // when that cannot be known. With no colour off, every chip is accounted for.
+    var offs = [], chips = null;
     if (done && game.players.every(function (p) { return p.counts; }) && !rows.some(function (r) { return r.extra; })) {
       var stacksOut = rows.reduce(function (a, r) { return a + 1 + r.rebuys; }, 0);
+      chips = { out: 0, counted: 0 };
       game.lines.forEach(function (l) {
         var got = game.players.reduce(function (a, p) { return a + (p.counts[l.id] || 0); }, 0);
         var off = got - l.perPlayer * stacksOut;
         if (off) offs.push({ id: l.id, name: l.name, off: off });
+        chips.out += l.perPlayer * stacksOut;
+        chips.counted += got;
       });
     }
     return {
-      rows: rows, pot: pot, counted: counted, waiting: waiting, diff: counted - pot, done: done, offs: offs,
+      rows: rows, pot: pot, counted: counted, waiting: waiting, diff: counted - pot, done: done, offs: offs, chips: chips,
       payments: done ? Solver.settle(rows.map(function (r) { return { id: r.pid, net: r.net }; })) : [],
     };
   }
@@ -221,6 +226,45 @@
    * whatever they were called on the night; a guest is matched by name. net, won and lost are per
    * currency, in cents (won: the nights they came out ahead, lost: the nights they came out behind).
    * wins: the nights they took the most off the table. Best first. */
+  /* The counting round: who the host still has to count, in table order starting after the player
+   * with pid `from` (from the top of the table when there is none) and coming back round to the
+   * seats before it. Only the host's own seat and players without an account: someone with an
+   * account counts on their own phone. Whoever is counted already is passed over. */
+  function toCount(game, from) {
+    var list = game.players, at = -1, out = [];
+    list.forEach(function (p, i) { if (p.pid === from) at = i; });
+    for (var k = 1; k <= list.length; k++) {
+      var p = list[(at + k) % list.length];
+      if (p.pid !== from && !p.counts && p.amount == null && (!p.userId || p.userId === game.hostId)) out.push(p);
+    }
+    return out;
+  }
+
+  /* One person, however their name was typed: "omer", " Omer" and "OMER" are the same. */
+  function nameKey(name) { return String(name || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
+  /* A seat that was never given a name: "Player 6", or the "Guest" a late arrival is added as. */
+  function unnamed(name) { return /^(player( \d+)?|guest)?$/.test(nameKey(name)); }
+  /* The people in someone's games, for picking who plays next without typing anyone again.
+   * names: everyone who played without an account, one entry per person, spelled as on their
+   * latest night, most nights first and then by name; seats nobody named are left out.
+   * users: how many of these games each account played in. */
+  function regulars(games) {
+    var seen = {}, users = {};
+    games.slice().sort(function (a, b) { return b.createdAt - a.createdAt; }).forEach(function (g) {
+      var here = {};
+      g.players.forEach(function (p) {
+        var key = p.userId ? 'u:' + p.userId : 'n:' + nameKey(p.name);
+        if (here[key] || (!p.userId && unnamed(p.name))) return;
+        here[key] = true;
+        if (p.userId) users[p.userId] = (users[p.userId] || 0) + 1;
+        else if (seen[key]) seen[key].nights++;
+        else seen[key] = { key: nameKey(p.name), name: str(p.name, 20), nights: 1 };
+      });
+    });
+    var names = Object.keys(seen).map(function (k) { return seen[k]; }).sort(function (a, b) { return b.nights - a.nights || a.name.localeCompare(b.name); });
+    return { names: names, users: users };
+  }
+
   function standings(games) {
     var board = {};
     games.forEach(function (g) {
@@ -228,7 +272,7 @@
       var rows = results(g).rows, c = g.currency;
       var top = rows.reduce(function (a, x) { return Math.max(a, x.net); }, 0);
       rows.forEach(function (x) {
-        var key = x.userId || 'guest:' + String(x.name || '').trim().toLowerCase();
+        var key = x.userId || 'guest:' + nameKey(x.name);
         var b = board[key] || (board[key] = { key: key, userId: x.userId || null, name: x.name, nights: 0, wins: 0, net: {}, won: {}, lost: {}, games: [] });
         var won = x.net > 0 && x.net === top;
         b.nights++;
@@ -637,5 +681,5 @@
     return { handle: handle };
   }
 
-  return { createCore: createCore, MemoryStore: MemoryStore, results: results, standings: standings, paidIn: paidIn, faceTotal: faceTotal, chipsWorth: chipsWorth, stackWorth: stackWorth, K: K, MAX_PLAYERS: MAX_PLAYERS, CURRENCIES: CURRENCIES, str: str };
+  return { createCore: createCore, MemoryStore: MemoryStore, results: results, standings: standings, regulars: regulars, toCount: toCount, nameKey: nameKey, unnamed: unnamed, paidIn: paidIn, faceTotal: faceTotal, chipsWorth: chipsWorth, stackWorth: stackWorth, K: K, MAX_PLAYERS: MAX_PLAYERS, CURRENCIES: CURRENCIES, str: str };
 });

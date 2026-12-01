@@ -14,6 +14,10 @@ no build step and no dependencies.
 - **Without.** Everything stays on one phone and the host enters it all. Same screens, same
   rules: the page runs `core.js` itself instead of calling the server.
 
+Either way, friends who don't have the app can count their own chips: the host sends a counting
+link from the waiting list, and each friend taps their name and counts in the browser. The app
+remembers who has played, so nobody is typed in twice.
+
 ## Run it
 
 ```
@@ -38,8 +42,11 @@ Without step 2 the site still works, but only the no-account way.
 - `core.js` – the rules: friends, shared games, who may change what, counting out. Runs on the
   server and, for no-account play, in the page.
 - `api/index.js` – the server: sign-up, login, sessions, then hands over to `core.js`.
-- `api/photo.js` – counting chips from a photo, with Claude (`ANTHROPIC_API_KEY`) or, in the scan
-  test, Gemini (`GEMINI_API_KEY`, optional `GEMINI_MODEL`).
+- `api/sheet.js` – the count sheet behind a counting link: names, colours and the counts friends
+  send, for 24 hours. Never the game itself, so a host with no account can use it.
+- `api/photo.js` – counting chips from a photo with Claude (`ANTHROPIC_API_KEY`). It can still ask
+  Gemini instead (`GEMINI_API_KEY`, optional `GEMINI_MODEL`), left from a comparison the page no
+  longer offers.
 - `dev-server.js` – local development only. `test/` – tests for `core.js`.
 - `sw.js`, `manifest.webmanifest`, `icons/` – install and offline support. Bump `VERSION` in
   `sw.js` when a file is added or removed.
