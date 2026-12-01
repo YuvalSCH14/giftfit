@@ -41,7 +41,6 @@
     more: '<svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.800"/><circle cx="12" cy="12" r="1.800"/><circle cx="19" cy="12" r="1.800"/></svg>',
     play: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="4"/><path d="M12 3.500v3M12 17.500v3M3.500 12h3M17.500 12h3"/></svg>',
     friends: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.500" r="3.200"/><path d="M3 19.500c.500-3.300 2.900-5 6-5s5.500 1.700 6 5"/><circle cx="17" cy="9.500" r="2.500"/><path d="M17.500 14.500c2 .300 3.200 1.700 3.500 4"/></svg>',
-    lab: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 3.500h5M10.500 3.500v5.200L5.200 17.800A1.800 1.800 0 0 0 6.800 20.500h10.400a1.800 1.800 0 0 0 1.600-2.700L13.500 8.700V3.500"/><path d="M7.600 14.500h8.800"/></svg>',
     history: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 5.500H4.500V7A3 3 0 0 0 7 10M17 5.500h2.500V7A3 3 0 0 1 17 10M12 14v3.500M8.500 20h7M9.500 17.500h5"/></svg>',
     share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3.500M8 7l4-4 4 4M6.500 11H5.500a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/></svg>',
     dice: '<svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="3.500" width="17" height="17" rx="3.500" fill="none" stroke="currentColor" stroke-width="1.600"/><circle cx="8.500" cy="8.500" r="1.400"/><circle cx="15.500" cy="15.500" r="1.400"/><circle cx="12" cy="12" r="1.400"/><circle cx="15.500" cy="8.500" r="1.400"/><circle cx="8.500" cy="15.500" r="1.400"/></svg>',
@@ -95,12 +94,27 @@
   function initials(name) {
     var parts = String(name).trim().split(/\s+/).filter(Boolean);
     if (!parts.length) return '?';
-    return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+    var first = Array.from(parts[0])[0], last = parts.length > 1 ? parts[parts.length - 1] : '';
+    // "Player 12" and "Player 13" are told apart by their number, not both shown as "P1"
+    if (/^\d{1,2}$/.test(last)) return (first + last).toUpperCase();
+    return (first + (last ? Array.from(last)[0] : '')).toUpperCase();
   }
-  function avatar(name, cls) { return '<span class="avatar' + (cls ? ' ' + cls : '') + '">' + esc(initials(name)) + '</span>'; }
+  /* inside: anything that sits on the avatar, such as a seat's badges */
+  function avatar(name, cls, inside) {
+    var text = initials(name);
+    return '<span class="avatar' + (cls ? ' ' + cls : '') + (text.length > 2 ? ' long' : '') + '">' + esc(text) + (inside || '') + '</span>';
+  }
+  /* A name inside a sentence. A Hebrew or Arabic name next to a number or a dot would otherwise
+   * pull them to its own side ("Next: 2 · Noa" for "Next: Noa · 2"). */
+  function nm(name) { return '<bdi>' + esc(name) + '</bdi>'; }
+  function nmText(name) { return '\u2068' + name + '\u2069'; } // the same for plain text: a toast, a shared message
   function toast(msg) {
     var el = $('#toast');
     el.textContent = msg;
+    // Just above the bottom buttons of whatever is on screen: the sheet's if one is open.
+    var foot = $('.sheet-wrap:not(.out) .sheet > :last-child') || $('#app > .screen:not(.peek) > .dock') || $('#app > .screen:not(.peek) > .tabs');
+    var high = window.innerHeight || document.documentElement.clientHeight;
+    document.documentElement.style.setProperty('--toast-at', Math.round(foot ? Math.max(0, high - foot.getBoundingClientRect().top) : 96) + 'px');
     el.classList.add('show');
     clearTimeout(toast.timer);
     toast.timer = setTimeout(function () { el.classList.remove('show'); }, 2400);
@@ -215,6 +229,7 @@
   }
 
   function empty() { return { me: { id: '', username: '', name: '', code: '' }, friends: [], requests: [], sent: [], games: [] }; }
+  try { localStorage.removeItem('pokernight.lab'); } catch (e) { /* the scan test (v20 to v31) kept its results here */ }
   var prefs = loadPrefs();
   var data = empty(); // what the backend last said: me, friends, games
   var solved = { options: [], problem: null };
@@ -463,7 +478,7 @@
   function numbersOn() { return prefs.showWorth || prefs.chips.some(function (c) { return c.lock.trim(); }); }
 
   /* ── Screen furniture ────────────────────── */
-  var TABS = ['home', 'friends', 'history', 'lab']; // 'lab': the scan test tab, in the test version only
+  var TABS = ['home', 'friends', 'history'];
   /* The glass lens under the current tab. The tab bar is never redrawn while you stay on the
    * tabs (see paint), so the lens simply glides from where it is to where it should be. */
   function lens(list) {
@@ -475,7 +490,7 @@
         '<span>' + label + '</span>' + (badge ? '<i class="badge">' + badge + '</i>' : '') + '</button>';
     };
     return '<nav class="tabs glass" role="tablist" aria-label="Sections">' + lens(TABS) + tab('home', 'Play', ICON.play) +
-      tab('friends', 'Friends', ICON.friends, data.requests.length) + tab('history', 'Stats', ICON.history) + tab('lab', 'Test', ICON.lab) + '</nav>';
+      tab('friends', 'Friends', ICON.friends, data.requests.length) + tab('history', 'Stats', ICON.history) + '</nav>';
   }
   function accountButton() {
     return prefs.signedIn
@@ -493,10 +508,19 @@
       '<main class="body ' + (o.cls || '') + '">' + o.body + '</main>' +
       (o.dock ? '<footer class="dock">' + o.dock + '</footer>' : '') + (o.tabs ? tabbar() : '') + '</div>';
   }
+  /* A row of choices with one of them on. A thumb lies under the chosen one; when the choice has
+   * just been changed (ui.segFrom, noted by the click) it glides there from the one before.
+   * items: [[attributes, label]], at: which one is on, id: what tells this control from another. */
+  function segHtml(id, items, at, cls) {
+    var from = ui.segFrom && ui.segFrom.id === id ? ui.segFrom.at : at;
+    return '<div class="segmented' + (cls ? ' ' + cls : '') + '" role="radiogroup" data-seg="' + id + '" style="--n:' + items.length + ';--i:' + at + ';--from:' + from + '">' +
+      '<i class="seg-thumb' + (from !== at ? ' moved' : '') + '"></i>' + items.map(function (it, i) {
+        return '<button role="radio" ' + it[0] + ' aria-checked="' + (i === at) + '">' + it[1] + '</button>';
+      }).join('') + '</div>';
+  }
   function segmented(key, items) {
-    return '<div class="segmented" role="radiogroup">' + items.map(function (it) {
-      return '<button role="radio" data-act="seg" data-key="' + key + '" data-value="' + it[0] + '" aria-checked="' + (ui.seg[key] === it[0]) + '">' + it[1] + '</button>';
-    }).join('') + '</div>';
+    var at = Math.max(0, items.map(function (it) { return it[0]; }).indexOf(ui.seg[key]));
+    return segHtml(key, items.map(function (it) { return ['data-act="seg" data-key="' + key + '" data-value="' + it[0] + '"', it[1]]; }), at);
   }
   function stacksHtml(color, perPlayer, startIndex) {
     var style = chipStyle(color), out = '', left = perPlayer, i = startIndex;
@@ -665,6 +689,16 @@
       right: '<button class="icon-btn glass" data-act="sheet" data-sheet="menu" aria-label="More">' + ICON.more + '</button>',
     }, o));
   }
+  /* A line across a screen that says how something stands: kind is 'good' or 'bad'. The mark says
+   * which it is as well as the colour does. title and text are HTML. */
+  function bannerHtml(kind, title, text) {
+    return '<div class="banner ' + kind + '" role="status"><i class="banner-mark" aria-hidden="true">' + (kind === 'good' ? '&#10003;' : '!') + '</i>' +
+      '<p><b>' + title + '</b>' + (text ? '<span>' + text + '</span>' : '') + '</p></div>';
+  }
+  /* A list with nothing in it yet: said on the felt itself, not in an empty card. */
+  function emptyHtml(icon, title, text) {
+    return '<div class="center vacant"><span class="vacant-icon">' + icon + '</span><h2>' + title + '</h2><p class="lede">' + text + '</p></div>';
+  }
   function goneFrame() {
     return frame({
       back: true, body: '<div class="center"><h1>That game is gone</h1><p class="lede">The host may have deleted it.</p></div>',
@@ -744,18 +778,18 @@
 
     box: function () {
       if (!ui.boxCustom) {
-        var last = function (key) { return prefs.set === key ? ' · last used' : ''; };
+        var last = function (key) { return prefs.set === key ? '<span class="choice-kicker"><i></i>Last used</span>' : ''; };
         var set = function (key, title, sub) {
           var chips = PRESETS[key].map(function (row) { return '<span class="chip sm" style="' + chipStyle(presetColour(row[0])) + '"></span>'; }).join('');
-          return '<button class="choice' + (prefs.set === key ? ' current' : '') + '" data-act="pick-set" data-set="' + key + '"><span class="choice-text"><b>' + title + '</b><small>' + sub + last(key) + '</small></span><span class="choice-chips">' + chips + '</span></button>';
+          return '<button class="choice' + (prefs.set === key ? ' current' : '') + '" data-act="pick-set" data-set="' + key + '"><span class="choice-text">' + last(key) + '<b>' + title + '</b><small>' + sub + '</small></span><span class="choice-chips">' + chips + '</span></button>';
         };
         var mine = '';
         if (prefs.mine) {
           var total = prefs.mine.chips.reduce(function (a, c) { return a + (/^\d+$/.test(String(c.count).trim()) ? parseInt(c.count, 10) : 0); }, 0);
           var gaps = needNumber(prefs.mine.chips, prefs.mine.numbers);
-          mine = '<button class="choice' + (prefs.set === 'mine' ? ' current' : '') + '" data-act="use-saved"><span class="choice-text"><b>Your chip set</b><small>' +
+          mine = '<button class="choice' + (prefs.set === 'mine' ? ' current' : '') + '" data-act="use-saved"><span class="choice-text">' + last('mine') + '<b>Your chip set</b><small>' +
             (gaps.length ? '<span class="warn">' + esc(namesOf(gaps)) + (gaps.length === 1 ? ' needs its number' : ' need their numbers') + '</span>'
-              : fmtNumber(total, 0) + ' chips' + (prefs.mine.numbers ? ' · with numbers' : '') + last('mine')) + '</small></span>' +
+              : fmtNumber(total, 0) + ' chips' + (prefs.mine.numbers ? ' · with numbers' : '')) + '</small></span>' +
             '<span class="choice-chips">' + prefs.mine.chips.slice(0, 6).map(function (c) { return '<span class="chip sm" style="' + chipStyle(c.color) + '"></span>'; }).join('') + '</span></button>';
         }
         return frame({
@@ -802,8 +836,8 @@
       };
       var worth = stackWorthText(g);
       var change = isHost(g) && g.status === 'play' ? '<button class="felt-link" data-act="edit-split">Change the chips</button>' : '';
-      var body = '<h1>Get the table ready</h1>' + step('Give each player ' + total + ' chips', worth) +
-        '<div class="grow center">' + pilesHtml(inPlay(g), cur, g.rate) + change + '</div><div class="todo">' +
+      var body = '<h1>Get the table ready</h1><div class="grow center deal">' + step('Give each player ' + total + ' chips', worth) +
+        pilesHtml(inPlay(g), cur, g.rate) + change + '</div><div class="todo">' +
         (info.reserve ? step('Keep ' + plural(info.reserve, 'spare stack') + ' ready', 'For anyone who buys back in')
           : step('Put the other chips away', 'Bring them out if someone buys back in')) +
         step('Blinds start at ' + esc(chipText(g.smallBlind, values, cur, g.rate)) + ' and ' + esc(chipText(g.bigBlind, values, cur, g.rate)), 'Small blind, then big blind') +
@@ -815,18 +849,14 @@
       var g = game();
       if (!g) return goneFrame();
       var r = Core.results(g), cur = g.currency, n = g.players.length, mine = myRow(g, r);
-      var html = '<div class="felt-center"><div class="fc-pot" id="pot">' + esc(money(r.pot, cur)) + '</div><div class="fc-sub">in the pot</div></div>';
+      var html = '<div class="felt-center">' + potChips(g, r) + '<div class="fc-pot" id="pot">' + esc(money(r.pot, cur)) + '</div><div class="fc-sub">in the pot</div></div>';
+      // Where each seat goes is worked out from the table's real size once it is on the page
+      // (placeSeats); until then everyone waits in the middle, out of sight.
       g.players.forEach(function (p, i) {
-        var ang = -Math.PI / 2 + (2 * Math.PI * i) / n;
-        var x = 50 + 51 * Math.cos(ang), y = 50 + 52 * Math.sin(ang);
-        html += '<button class="seat' + (isMine(g, p) ? ' me' : '') + '" data-act="seat" data-pid="' + esc(p.pid) + '" style="left:' + x.toFixed(2) + '%;top:' + y.toFixed(2) + '%;--n:' + i + '">' +
-          '<span class="avatar">' + esc(initials(p.name)) +
-          (r.rows[i].buys ? '<span class="rebuy-badge">+' + r.rows[i].buys + '</span>' : '') + (r.rows[i].filled ? '<span class="done-badge">&#10003;</span>' : '') + '</span>' +
+        html += '<button class="seat' + (isMine(g, p) ? ' me' : '') + (r.rows[i].filled ? ' counted' : '') + '" data-act="seat" data-pid="' + esc(p.pid) + '" style="--n:' + i + '">' +
+          avatar(p.name, '', (r.rows[i].buys ? '<span class="rebuy-badge">+' + r.rows[i].buys + '</span>' : '') + (r.rows[i].filled ? '<span class="done-badge">&#10003;</span>' : '')) +
           '<span class="seat-name">' + esc(nameOf(g, p)) + '</span></button>';
-        if (p.pid === g.dealer) {
-          var dx = 50 + 33 * Math.cos(ang + 0.26), dy = 50 + 33 * Math.sin(ang + 0.26);
-          html += '<div class="dealer" title="Dealer" style="left:' + dx.toFixed(2) + '%;top:' + dy.toFixed(2) + '%">D</div>';
-        }
+        if (p.pid === g.dealer) html += '<div class="dealer" title="Dealer" data-seat="' + i + '">D</div>';
       });
       var open = g.status === 'play';
       var hint = !open ? 'This night is finished.'
@@ -840,7 +870,7 @@
             : '<button class="btn primary big" data-act="go" data-to="settle">' + (r.done ? 'See who pays whom' : 'See who’s left') + '</button>') + '</div>';
       }
       return gameFrame({
-        body: '<div class="felt-wrap"><div class="felt" id="felt">' + html + '</div></div><p class="felt-hint">' + esc(hint) + '</p>',
+        body: '<div class="felt-wrap' + (n > 10 ? ' full' : '') + '"><div class="felt" id="felt" data-seats="' + n + '">' + html + '</div></div><p class="felt-hint">' + esc(hint) + '</p>',
         dock: dock,
       });
     },
@@ -869,7 +899,7 @@
             '<button data-act="count-step" data-cid="' + l.id + '" data-by="1" aria-label="One ' + esc(l.name) + ' chip more"' + off + '>+</button></div></div>';
         }).join('') + '</div>';
       } else {
-        entry = '<div class="amount"><span class="amount-cur">' + esc(cur) + '</span><input type="text" inputmode="decimal" maxlength="9" autocomplete="off" data-field="count-amount" value="' + esc(c.amount) + '" placeholder="0" aria-label="Amount at the end of the night"' + off + '></div><div class="grow"></div>';
+        entry = '<div class="amount"><span class="amount-cur">' + esc(cur) + '</span><input type="text" inputmode="decimal" maxlength="9" autocomplete="off" data-field="count-amount" value="' + esc(c.amount) + '" placeholder="0" aria-label="Amount at the end of the night"' + off + '></div>';
       }
       return gameFrame({
         body: '<h1>' + (own ? 'Count your chips' : 'Count ' + esc(p.name) + '’s chips') + '</h1>' +
@@ -905,23 +935,32 @@
         return gameFrame({
           body: '<h1>' + title + '</h1><p class="lede">' + (host ? 'Tap a player to count their chips for them.' : 'Everyone counts their own chips.') + '</p><div class="panel list scroll">' + rows + '</div>',
           dock: mine && !mine.filled && open ? '<button class="btn primary big" data-act="count-for" data-pid="' + esc(mine.pid) + '">Count my chips</button>'
-            : '<button class="btn" data-act="back">Back to the table</button>',
+            : '<button class="btn primary big" data-act="back">Back to the table</button>',
         });
       }
 
       var body = '<h1>' + (open ? 'Who pays whom' : 'Final results') + '</h1>';
       if (r.diff !== 0) {
-        body += '<div class="banner bad"><b>The chips are ' + esc(money(Math.abs(r.diff), cur)) + (r.diff > 0 ? ' over' : ' short') + '.</b> ' +
-          (r.offs.length ? r.offs.map(function (o) { return esc(o.name) + ': ' + Math.abs(o.off) + (o.off > 0 ? ' too many' : ' missing'); }).join(' · ') : 'Worth a recount before anyone pays.') + '</div>';
+        body += bannerHtml('bad', 'The chips are ' + esc(money(Math.abs(r.diff), cur)) + (r.diff > 0 ? ' over' : ' short'),
+          r.offs.length ? r.offs.map(function (o) { return esc(o.name) + ': ' + Math.abs(o.off) + (o.off > 0 ? ' too many' : ' missing'); }).join(' · ') : 'Worth a recount before anyone pays.');
       }
       if (mine && me().username) {
         body += '<div class="hero-result ' + netClass(mine.net) + '"><small>' + (mine.net > 0 ? 'You won' : mine.net < 0 ? 'You lost' : 'You broke') + '</small>' +
           '<b id="heroNet" data-net="' + mine.net + '">' + (mine.net === 0 ? 'even' : esc(money(Math.abs(mine.net), cur))) + '</b></div>';
+      } else {
+        // On a phone the whole table is looking at, lead with whoever took the most off it.
+        var top = r.rows.reduce(function (a, x) { return Math.max(a, x.net); }, 0);
+        var winners = r.rows.filter(function (x) { return top > 0 && x.net === top; }).map(function (x) { return nameOf(g, byPid[x.pid]); });
+        if (winners.length) {
+          body += '<div class="hero-result up"><small>' + (winners.length > 2 ? winners.length + ' players' : winners.map(nm).join(' and ')) + ' won the most</small>' +
+            '<b id="heroNet" data-net="' + top + '">' + esc(money(top, cur)) + '</b></div>';
+        }
       }
       var pays = r.payments.length ? r.payments.map(function (x, i) {
         var from = nameOf(g, byPid[x.from]), to = nameOf(g, byPid[x.to]);
         var yours = mine && me().username && (x.from === mine.pid || x.to === mine.pid);
-        return '<div class="row pay' + (yours ? ' mine' : '') + '" style="--n:' + i + '"><span class="row-name"><span><b>' + esc(from) + '</b> ' + (from === 'You' ? 'pay' : 'pays') + ' <b>' + esc(to === 'You' ? 'you' : to) + '</b></span></span>' +
+        return '<div class="row pay' + (yours ? ' mine' : '') + '" style="--n:' + i + '">' + avatar(byPid[x.from].name, 'sm') +
+          '<span class="row-name"><span><b>' + nm(from) + '</b> ' + (from === 'You' ? 'pay' : 'pays') + ' <b>' + nm(to === 'You' ? 'you' : to) + '</b></span></span>' +
           '<span class="amt">' + esc(money(x.amount, cur)) + '</span></div>';
       }).join('') : '<div class="empty">Everyone broke even. Nobody owes anybody.</div>';
       body += '<div class="panel list scroll">' + pays + '</div><button class="felt-link" data-act="sheet" data-sheet="results">Everyone’s results</button>';
@@ -957,33 +996,36 @@
         return '<div class="row" style="--n:' + i++ + '">' + avatar(u.name, 'sm') + '<span class="row-name"><b>' + esc(u.name) + '</b><small>@' + esc(u.username) + '</small></span>' +
           '<span class="waiting">asked</span><button class="x-btn" data-act="remove-friend" data-id="' + esc(u.id) + '" data-quiet="1" aria-label="Take back the request to ' + esc(u.name) + '">&times;</button></div>';
       }).join('');
-      if (!rows) rows = '<div class="empty">No friends yet. Invite someone, or add them by username.</div>';
       return frame({
         right: accountButton(), tabs: true,
         body: '<h1>Friends</h1><form class="add-row" data-form="add-friend"><input type="text" id="friendName" placeholder="Add by username" maxlength="21" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="send" aria-label="A friend’s username">' +
           '<button class="btn primary" type="submit">Add</button></form>' +
-          '<div class="panel list scroll">' + rows + '</div>',
+          (rows ? '<div class="panel list scroll">' + rows + '</div>' : emptyHtml(ICON.friends, 'No friends yet', 'Invite someone, or add them by username.')),
         dock: '<button class="btn primary big" data-act="share-invite">Invite a friend</button>',
       });
     },
 
     history: function () {
       var done = data.games.filter(function (g) { return g.status === 'done'; });
-      var inner;
+      var inner, vacant = '';
       if (ui.seg.history !== 'nights') {
         // All time, per player: what they are up or down (Profit), or the nights they took the most (Wins).
         var wins = ui.seg.history === 'wins', list = Core.standings(done);
         if (wins) list.sort(function (a, b) { return b.wins - a.wins || b.wins / b.nights - a.wins / a.nights || allNet(b) - allNet(a); });
         var most = list.reduce(function (a, b) { return Math.max(a, wins ? b.wins : Math.abs(allNet(b))); }, 0) || 1;
-        inner = list.length ? list.map(function (b, i) {
+        // One row per player: the name and the number on top, and under them a bar the full width
+        // of the row. Profit grows right of a middle line and a loss left of it; wins grow from the left.
+        inner = list.map(function (b, i) {
           var net = allNet(b), size = Math.round(((wins ? b.wins : Math.abs(net)) / most) * 100);
           var fill = wins ? b.wins : net; // nothing to draw for no wins, or for someone who is even
           var bar = wins ? '<span class="stand-bar one">' + (fill ? '<i style="width:' + size + '%"></i>' : '') + '</span>'
             : '<span class="stand-bar">' + (fill ? '<i class="' + (net < 0 ? 'down' : 'up') + '" style="width:' + size / 2 + '%"></i>' : '') + '</span>';
-          var right = wins ? '<span class="stand-val wins"><span class="net wins">' + b.wins + '</span></span>' : '<span class="stand-val">' + netsHtml(b.net) + '</span>';
+          var right = wins ? '<span class="net wins">' + b.wins + '</span>' : netsHtml(b.net);
           return '<button class="row stand" style="--n:' + i + '" data-act="standing" data-key="' + esc(b.key) + '"><span class="rank">' + (i + 1) + '</span>' +
-            '<span class="row-name"><b>' + esc(standName(b)) + '</b><small>' + (wins ? 'Won ' + b.wins + ' of ' : '') + plural(b.nights, 'night') + '</small></span>' + bar + right + '</button>';
-        }).join('') : '<div class="empty">Finish a game and everyone’s all-time total starts here.</div>';
+            '<span class="stand-main"><span class="stand-top"><span class="stand-who"><b>' + esc(standName(b)) + '</b><small>' + (wins ? 'won ' + b.wins + ' of ' + b.nights : plural(b.nights, 'night')) + '</small></span>' +
+            '<span class="stand-val">' + right + '</span></span>' + bar + '</span></button>';
+        }).join('');
+        if (!list.length) vacant = emptyHtml(ICON.history, 'No finished nights yet', 'Finish a game and everyone’s all-time total starts here.');
       } else {
         inner = data.games.length ? data.games.map(function (g, i) {
           var r = Core.results(g), when = new Date(g.createdAt), mine = myRow(g, r);
@@ -991,37 +1033,12 @@
           var right = g.status === 'play' ? '<span class="tag">In play</span>'
             : mine && mine.filled ? '<span class="net ' + netClass(mine.net) + '">' + esc(netText(mine.net, g.currency)) + '</span>' : '';
           return '<button class="row" style="--n:' + i + '" data-act="open-game" data-id="' + esc(g.id) + '"><span class="row-name"><b>' + esc(g.name) + '</b><small>' + esc(date) + ' · ' + g.players.length + ' players · ' + esc(money(g.buyIn, g.currency)) + ' buy-in</small></span>' + right + '</button>';
-        }).join('') : '<div class="empty">Games you play will be listed here.</div>';
+        }).join('') : '';
+        if (!data.games.length) vacant = emptyHtml(ICON.play, 'No games yet', 'Games you play will be listed here.');
       }
       return frame({
         right: accountButton(), tabs: true,
-        body: '<h1>Stats</h1>' + segmented('history', [['board', 'Profit'], ['wins', 'Wins'], ['nights', 'Games']]) + '<div class="panel list scroll">' + inner + '</div>',
-      });
-    },
-
-    /* The scan test tab (test version only): two models, timed, marked right or wrong. */
-    lab: function () {
-      var info = scanStatus(), colours = labColours(), busy = lab.busy;
-      var head = '<h1>Scan test</h1><p class="lede">Count the same chips with each model, then mark each count right or wrong.</p>';
-      if (!prefs.signedIn) {
-        return frame({ right: accountButton(), tabs: true, body: head + '<div class="center"><p class="lede">Sign in to test scanning.</p><button class="btn primary" data-act="go" data-to="account">Sign in</button></div>' });
-      }
-      var list = lab.results.length
-        ? lab.results.map(labCard).join('') + '<button class="felt-link" data-act="lab-clear">Clear results</button>'
-        : '<div class="panel"><p class="empty">Take a photo with either button. Each count shows how long it took.</p></div>';
-      var status = busy ? '<p class="lede scan-busy" role="status"><i class="spin"></i>Counting with ' + LAB_NAMES[busy] + '… <b id="labClock">' + secs(Date.now() - lab.startedAt) + '</b></p>' : '';
-      var btn = function (p) {
-        var ok = info && info[p];
-        return '<button class="btn' + (p === 'claude' ? ' primary' : '') + '" data-act="lab-scan" data-provider="' + p + '"' + (!ok || busy ? ' disabled' : '') + '>' + ICON.camera + LAB_NAMES[p] + '</button>';
-      };
-      var note = info && !info.gemini ? '<p class="fine lab-note">Gemini is off until GEMINI_API_KEY is added in Vercel.</p>' : '';
-      return frame({
-        right: accountButton(), tabs: true,
-        body: head + labBoard() + status +
-          '<p class="fine">Counting ' + (colours.length ? colours.map(function (c) { return esc(c.name); }).join(', ') : 'nothing yet') +
-          (labGame() ? ', the chips in ' + esc(labGame().name) + '.' : ', from your chip set.') + '</p>' +
-          '<div class="lab-list scroll">' + list + '</div>',
-        dock: note + '<div class="lab-dock">' + btn('claude') + btn('gemini') + '</div>',
+        body: '<h1>Stats</h1>' + segmented('history', [['board', 'Profit'], ['wins', 'Wins'], ['nights', 'Games']]) + (vacant || '<div class="panel list scroll">' + inner + '</div>'),
       });
     },
 
@@ -1063,21 +1080,28 @@
     return keys.length ? keys.map(function (c) { return money(sums[c], c); }).join(' · ') : '–';
   }
 
+  /* The four suits, drawn here so they are the same size on every phone (some draw a heart as an emoji). */
+  var SUIT = {
+    spade: '<svg viewBox="0 0 20 22" aria-hidden="true"><path d="M10 0C7 4.6 1 7.4 1 12.6c0 2.900 2.200 5 4.900 5 1.300 0 2.400-.5 3.100-1.200-.3 2-1.100 3.700-2.400 5h6.800c-1.300-1.300-2.100-3-2.400-5 .7.700 1.800 1.200 3.100 1.200 2.700 0 4.900-2.100 4.900-5C19 7.400 13 4.600 10 0z"/></svg>',
+    heart: '<svg viewBox="0 0 20 22" aria-hidden="true"><path d="M10 20.500C3.800 15 1 11.800 1 7.600 1 4.600 3.200 2.500 5.900 2.500c1.700 0 3.200.9 4.100 2.400.9-1.500 2.400-2.400 4.100-2.400 2.700 0 4.900 2.100 4.900 5.100 0 4.200-2.800 7.400-9 12.900z"/></svg>',
+    diamond: '<svg viewBox="0 0 20 22" aria-hidden="true"><path d="M10 .800l8 10.200-8 10.200L2 11z"/></svg>',
+    club: '<svg viewBox="0 0 20 22" aria-hidden="true"><circle cx="10" cy="5.600" r="4.300"/><circle cx="5.200" cy="12.400" r="4.300"/><circle cx="14.800" cy="12.400" r="4.300"/><path d="M10 11c-.3 4.400-1.200 7.900-2.700 10.400h5.400C11.200 18.900 10.300 15.400 10 11z"/></svg>',
+  };
   function awardsHtml(g, r) {
     var rows = r.rows.slice();
     var cards = [];
     var cur = g.currency;
     var add = function (suit, red, title, x, line) {
-      cards.push('<div class="award"><div class="a-suit' + (red ? ' red' : '') + '">' + suit + '</div><small>' + title + '</small><b>' + esc(x.name || 'Player') + '</b><span>' + esc(line) + '</span></div>');
+      cards.push('<div class="award"><div class="a-suit' + (red ? ' red' : '') + '">' + SUIT[suit] + '</div><small>' + title + '</small><b>' + esc(x.name || 'Player') + '</b><span>' + esc(line) + '</span></div>');
     };
     var top = rows.slice().sort(function (a, b) { return b.net - a.net; })[0];
     var bottom = rows.slice().sort(function (a, b) { return a.net - b.net; })[0];
-    if (top.net > 0) add('&spades;', false, 'The shark', top, 'up ' + money(top.net, cur));
-    if (bottom.net < 0) add('&hearts;', true, 'Tonight’s sponsor', bottom, 'down ' + money(-bottom.net, cur));
+    if (top.net > 0) add('spade', false, 'The shark', top, 'up ' + money(top.net, cur));
+    if (bottom.net < 0) add('heart', true, 'Tonight’s sponsor', bottom, 'down ' + money(-bottom.net, cur));
     var rebuyer = rows.slice().sort(function (a, b) { return b.buys - a.buys; })[0];
-    if (rebuyer.buys > 0) add('&diams;', true, 'Never say die', rebuyer, plural(rebuyer.buys, 'rebuy'));
+    if (rebuyer.buys > 0) add('diamond', true, 'Never say die', rebuyer, plural(rebuyer.buys, 'rebuy'));
     var steady = rows.filter(function (x) { return x !== top && x !== bottom; }).sort(function (a, b) { return Math.abs(a.net) - Math.abs(b.net); })[0];
-    if (steady) add('&clubs;', false, 'The rock', steady, steady.net === 0 ? 'broke exactly even' : (steady.net > 0 ? 'up ' : 'down ') + money(Math.abs(steady.net), cur));
+    if (steady) add('club', false, 'The rock', steady, steady.net === 0 ? 'broke exactly even' : (steady.net > 0 ? 'up ' : 'down ') + money(Math.abs(steady.net), cur));
     return cards.length ? '<div class="awards">' + cards.join('') + '</div>' : '';
   }
 
@@ -1091,18 +1115,14 @@
     options: function () {
       var opt = solved.problem ? null : option(), cur = prefs.currency, manual = prefs.manual.on;
       if (!opt && !manual) return '';
-      var pace = [['deep', 'Long'], ['classic', 'Normal'], ['fast', 'Quick']].map(function (p) {
-        return '<button role="radio" data-act="pace" data-style="' + p[0] + '" aria-checked="' + (prefs.style === p[0]) + '">' + p[1] + '</button>';
-      }).join('');
-      var html = '<h2>Options</h2><div class="sheet-line"><span>Game length</span><div class="segmented small" role="radiogroup">' + pace + '</div></div>' +
-        '<div class="sheet-line"><span>Stacks kept aside for rebuys</span><div class="stepper"><button data-act="reserve" data-by="-1" aria-label="Keep one fewer aside">&minus;</button><output>' + prefs.reserve + '</output><button data-act="reserve" data-by="1" aria-label="Keep one more aside">+</button></div></div>';
-      html += '<div class="sheet-line"><span>Chips per player</span><div class="segmented small" role="radiogroup">' +
-        '<button role="radio" data-act="split-mode" data-value="auto" aria-checked="' + !manual + '">Automatic</button>' +
-        '<button role="radio" data-act="split-mode" data-value="manual" aria-checked="' + manual + '">My own</button></div></div>';
+      var styles = ['deep', 'classic', 'fast'];
+      var pace = segHtml('pace', ['Long', 'Normal', 'Quick'].map(function (label, i) { return ['data-act="pace" data-style="' + styles[i] + '"', label]; }), Math.max(0, styles.indexOf(prefs.style)), 'small');
+      var html = '<h2>Options</h2><div class="sheet-line"><span>Game length</span>' + pace + '</div>' +
+        '<div class="sheet-line"><span>Spare stacks for rebuys</span><div class="stepper"><button data-act="reserve" data-by="-1" aria-label="Keep one fewer aside">&minus;</button><output>' + prefs.reserve + '</output><button data-act="reserve" data-by="1" aria-label="Keep one more aside">+</button></div></div>';
+      html += '<div class="sheet-line"><span>Chips per player</span>' + segHtml('split-mode', [['data-act="split-mode" data-value="auto"', 'Automatic'], ['data-act="split-mode" data-value="manual"', 'My own']], manual ? 1 : 0, 'small') + '</div>';
       if (manual) html += manualHtml(opt);
       if (opt && !opt.rate && ratio(opt.lines.map(function (l) { return l.value; })) > 1) {
-        html += '<div class="sheet-line"><span>Show chip values as</span><div class="segmented small" role="radiogroup"><button role="radio" data-act="display" data-display="cash" aria-checked="' + (prefs.display !== 'points') + '">Cash</button>' +
-          '<button role="radio" data-act="display" data-display="points" aria-checked="' + (prefs.display === 'points') + '">Points</button></div></div>';
+        html += '<div class="sheet-line"><span>Show chip values as</span>' + segHtml('display', [['data-act="display" data-display="cash"', 'Cash'], ['data-act="display" data-display="points"', 'Points']], prefs.display === 'points' ? 1 : 0, 'small') + '</div>';
       }
       if (!manual && solved.options.length > 1) {
         html += '<p class="sheet-label">' + (opt.rate ? 'How many points a buy-in gets' : 'Other ways to split the chips') + '</p><div class="options">' + solved.options.map(function (o, i) {
@@ -1171,7 +1191,7 @@
       }
       return '<h2>Who’s buying back in?</h2>' + (s.custom ? field : '<p class="sheet-note">Adds another ' + esc(money(g.buyIn, cur)) + ' for them.</p>') + '<div class="tiles">' + g.players.map(function (p) {
         return '<button class="tile" data-act="rebuy-pick" data-pid="' + esc(p.pid) + '">' + avatar(p.name) + '<small>' + esc(nameOf(g, p)) + '</small></button>';
-      }).join('') + '</div>' + other + '<div class="sheet-actions"><button class="btn primary" data-act="close-sheet">Cancel</button></div>';
+      }).join('') + '</div>' + other + '<div class="sheet-actions"><button class="btn" data-act="close-sheet">Cancel</button></div>';
     },
     /* One player, all time: what they won and lost in total, their best and worst night, and
      * every night they played. */
@@ -1208,8 +1228,9 @@
           html += '<div class="sheet-line"><span>Plus ' + esc(money(a, cur)) + '</span><button class="link quiet" data-act="rebuy-drop" data-pid="' + esc(p.pid) + '" data-at="' + i + '">Take back</button></div>';
         });
       } else if (g.status === 'play') html += '<p class="sheet-note">Only ' + esc(p.name) + ' or the host can change this.</p>';
+      // Taking someone out of the game is rare and can't be undone by a slip: a quiet link, not a third button.
+      if (g.status === 'play' && host && !own) html += '<button class="link quiet danger sheet-more" data-act="remove-player" data-pid="' + esc(p.pid) + '">Remove from this game</button>';
       var actions = '';
-      if (g.status === 'play' && host && !own) actions += '<button class="btn danger" data-act="remove-player" data-pid="' + esc(p.pid) + '">Remove</button>';
       if (edit) actions += '<button class="btn" data-act="count-for" data-pid="' + esc(p.pid) + '">Count chips</button>';
       return html + '<div class="sheet-actions">' + actions + '<button class="btn primary" data-act="close-sheet">Done</button></div>';
     },
@@ -1224,7 +1245,7 @@
           return '<button class="tile" data-act="add-friend-to-game" data-id="' + esc(f.id) + '">' + avatar(f.name) + '<small>' + esc(f.name) + '</small></button>';
         }).join('') + '</div>';
       }
-      html += '<form class="add-row" data-form="add-guest"><input type="text" id="guestName" placeholder="Their name" maxlength="20" autocomplete="off" autocapitalize="words" enterkeyhint="done" aria-label="Player name"><button class="btn primary" type="submit">Add</button></form>';
+      html += '<form class="add-row" data-form="add-guest"><input type="text" id="guestName" placeholder="Their name" maxlength="20" autocomplete="off" autocapitalize="words" enterkeyhint="done" aria-label="Player name"><button class="btn" type="submit">Add</button></form>';
       return html + '<div class="sheet-actions">' + (prefs.signedIn ? '<button class="btn" data-act="share-game">Send a join link</button>' : '') + '<button class="btn primary" data-act="close-sheet">Done</button></div>';
     },
     /* Everyone's result, then the awards. */
@@ -1258,8 +1279,10 @@
     rename: function () {
       var g = game();
       if (!g) return '';
-      return '<h2>Rename this game</h2><form class="add-row" data-form="rename-game"><input type="text" id="gameName" value="' + esc(g.name) + '" maxlength="40" autocomplete="off" autocapitalize="words" enterkeyhint="done" aria-label="Name of this game">' +
-        '<button class="icon-btn dark" type="button" data-act="roll-name" aria-label="Deal a new name">' + ICON.dice + '</button><button class="btn primary" type="submit">Save</button></form>';
+      // The name gets the whole width; dealing a new one is said in words under it.
+      return '<h2>Rename this game</h2><form class="sheet-form" data-form="rename-game"><input type="text" id="gameName" value="' + esc(g.name) + '" maxlength="40" autocomplete="off" autocapitalize="words" enterkeyhint="done" aria-label="Name of this game">' +
+        '<button class="link quiet sheet-more" type="button" data-act="roll-name">' + ICON.dice + 'Deal a new name</button>' +
+        '<div class="sheet-actions"><button class="btn" type="button" data-act="close-sheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>';
     },
   };
 
@@ -1277,9 +1300,64 @@
       if (k < 1) requestAnimationFrame(step);
     })(start);
   }
+  /* The table is a rounded rectangle whose ends are half circles, like a real poker table seen
+   * from above. onRail gives the point d of the way round its edge (0 to 1, clockwise from the top
+   * centre) and which way is outwards there, so seats can be spaced evenly whatever the screen. */
+  function onRail(w, h, d) {
+    var r = Math.min(w, h) / 2, a = w / 2 - r, b = h - 2 * r, q = (Math.PI * r) / 2;
+    var parts = [a, q, b, q, 2 * a, q, b, q, a], s = ((d % 1) + 1) % 1 * (4 * q + 4 * a + 2 * b), i = 0;
+    while (i < parts.length - 1 && s > parts[i]) s -= parts[i++];
+    var t = parts[i] ? s / parts[i] : 0, quarter = Math.PI / 2;
+    var arc = function (cx, cy, from) {
+      var ang = from + t * quarter;
+      return { x: cx + r * Math.cos(ang), y: cy + r * Math.sin(ang), nx: Math.cos(ang), ny: Math.sin(ang) };
+    };
+    switch (i) {
+      case 0: return { x: w / 2 + s, y: 0, nx: 0, ny: -1 };
+      case 1: return arc(w - r, r, -quarter);
+      case 2: return { x: w, y: r + s, nx: 1, ny: 0 };
+      case 3: return arc(w - r, h - r, 0);
+      case 4: return { x: w - r - s, y: h, nx: 0, ny: 1 };
+      case 5: return arc(r, h - r, quarter);
+      case 6: return { x: 0, y: h - r - s, nx: -1, ny: 0 };
+      case 7: return arc(r, r, 2 * quarter);
+      default: return { x: r + s, y: 0, nx: 0, ny: -1 };
+    }
+  }
+  /* Seats everyone round the table as it is on screen right now. Runs straight after the table is
+   * drawn (before the browser shows it) and again whenever the screen changes size. */
+  function placeSeats() {
+    var felt = $('#felt');
+    if (!felt) return;
+    var w = felt.clientWidth, h = felt.clientHeight, seats = $$('.seat', felt), n = seats.length;
+    if (!w || !h || !n) return;
+    var put = function (el, p, by) {
+      el.style.left = (p.x + p.nx * by).toFixed(1) + 'px';
+      el.style.top = (p.y + p.ny * by).toFixed(1) + 'px';
+    };
+    var r = Math.min(w, h) / 2, round = 2 * Math.PI * r + 2 * (w - 2 * r) + 2 * (h - 2 * r);
+    seats.forEach(function (el, i) { put(el, onRail(w, h, i / n), 7); }); // on the rail, half off the cloth
+    // the dealer button lies on the cloth, just clockwise of its player
+    $$('.dealer', felt).forEach(function (el) { put(el, onRail(w, h, Number(el.dataset.seat) / n + 40 / round), -34); });
+    felt.classList.add('seated');
+  }
+  /* A few chips in the middle of the table that grow with the pot: one small stack per colour in
+   * play, a chip or two more for every buy-in. Only there to make the table look played on. */
+  function potChips(g, r) {
+    var lines = inPlay(g).slice(0, 4), buys = Math.max(1, Math.round(r.pot / Math.max(1, g.buyIn)));
+    if (!lines.length) return '';
+    var total = Math.min(8 + buys * 2, 14 + lines.length * 6), share = [0.34, 0.28, 0.22, 0.16], index = 0;
+    return '<div class="pot-chips" aria-hidden="true">' + lines.map(function (l, i) {
+      var k = Math.max(2, Math.min(12, Math.round(total * share[i] * (4 / (lines.length + 1)))));
+      var html = stacksHtml(l.color, k, index);
+      index += k;
+      return html;
+    }).join('') + '</div>';
+  }
   var seen = { id: null, pot: 0, rebuys: {} }; // the table as it was last drawn, to show what changed
   function afterTable() {
     var g = game();
+    placeSeats();
     if (!g) return;
     var r = Core.results(g), same = seen.id === g.id, rebuys = {};
     if (same && seen.pot !== r.pot) tween($('#pot'), seen.pot, r.pot, function (v) { return money(v, g.currency); });
@@ -1485,7 +1563,7 @@
    * Everyone signed in can scan, in every game. The server only says no when it has no Claude
    * API key, or an account has used up the day's scans. */
   var scan = null, scanInfo, photoTarget = null;
-  /* What the server can scan with: { allowed, claude, gemini, geminiModel }, or null until it answers. */
+  /* Whether the server can scan: { allowed }, or null until it answers. */
   function scanStatus() {
     if (!prefs.signedIn) return null;
     if (scanInfo === undefined) { // ask the server once
@@ -1605,12 +1683,11 @@
   /* Counts the chips in one photo: finds the stacks (twice), cuts each one out three ways and has
    * each cut-out counted. Resolves with { totals: chips per colour id, doubt: stacks for a person
    * to check, stacks: each stack's best reading or null, missed }.
-   * colours: [{ id, name }]. opts: { provider: 'claude' | 'gemini', limit: ms per count, gameId }. */
+   * colours: [{ id, name }]. opts: { limit: ms per count, gameId }. */
   function scanPhoto(photo, colours, opts) {
     var data = function (canvas, quality) { return canvas.toDataURL('image/jpeg', quality).split(',')[1]; };
     var post = function (path, body) {
       body.gameId = opts.gameId || null; body.type = 'image/jpeg';
-      if (opts.provider) body.provider = opts.provider;
       return remote('POST', path, body).then(unwrap);
     };
     var stop = function (error) { return error && (error.status === 0 || error.status === 401 || error.status === 403 || error.status === 503); };
@@ -1705,99 +1782,6 @@
     });
   }
 
-  /* ── Scan test (test version only) ──────────
-   * The Test tab counts a photo with Claude or with Gemini, the same way a cash-out scan does, and
-   * times it from the photo to the count. The player marks each count right or wrong; the
-   * scoreboard adds it up. Results stay on this phone. No per-stack time limit here, so a slow
-   * model is measured rather than cut off (a minute at most per stack). */
-  var LAB_KEY = 'pokernight.lab', LAB_NAMES = { claude: 'Claude', gemini: 'Gemini' };
-  var lab = { busy: null, startedAt: 0, photo: null, photoId: '', clock: null, results: [] };
-  try { lab.results = JSON.parse(localStorage.getItem(LAB_KEY)) || []; } catch (e) { lab.results = []; }
-  function saveLab() {
-    try { localStorage.setItem(LAB_KEY, JSON.stringify(lab.results.slice(0, 40))); } catch (e) { /* full: keep them for this visit */ }
-  }
-  /* The colours to count: the chips of the game being played (or the last one), else this phone's chip set. */
-  function labGame() {
-    var games = data.games.slice().sort(function (a, b) { return (b.status === 'play') - (a.status === 'play') || b.createdAt - a.createdAt; });
-    return games[0] || null;
-  }
-  function labColours() {
-    var g = labGame();
-    var list = g ? g.lines.map(function (l) { return { id: l.id, name: l.name, color: l.color }; })
-      : prefs.chips.map(function (c) { return { id: c.id, name: c.name, color: c.color }; });
-    return list.filter(function (c) { return c.name; });
-  }
-  var secs = function (ms) { return (ms / 1000).toFixed(1) + ' s'; };
-  function labScan(provider, photo) {
-    if (lab.busy) return;
-    var colours = labColours();
-    if (!colours.length) return toast('Set up your chip set first');
-    if (photo !== lab.photo) { lab.photo = photo; lab.photoId = rid(8); }
-    var photoId = lab.photoId, started = Date.now(), thumb = shrunk(photo, 300).toDataURL('image/jpeg', 0.72);
-    lab.busy = provider; lab.startedAt = started;
-    clearInterval(lab.clock);
-    lab.clock = setInterval(function () { var el = $('#labClock'); if (el) el.textContent = secs(Date.now() - lab.startedAt); }, 100);
-    softRender();
-    var finish = function (result) {
-      clearInterval(lab.clock);
-      lab.busy = null;
-      result.id = rid(8); result.provider = provider; result.ms = Date.now() - started; result.at = Date.now();
-      result.photoId = photoId; result.thumb = thumb; result.verdict = null;
-      lab.results.unshift(result);
-      saveLab();
-      if (ui.screen === 'lab') render();
-      toast(LAB_NAMES[provider] + (result.error ? ' failed after ' : ' counted in ') + secs(result.ms));
-    };
-    scanPhoto(photo, colours.map(function (c) { return { id: c.id, name: c.name }; }), { provider: provider, limit: 60000 }).then(function (r) {
-      var name = function (counts, other) {
-        return colours.filter(function (c) { return counts[c.id]; }).map(function (c) { return counts[c.id] + ' ' + c.name; })
-          .concat(other ? [other + ' other'] : []).join(', ') || 'no chips';
-      };
-      finish({
-        colours: colours.map(function (c) { return { name: c.name, color: c.color, n: r.totals[c.id] || 0 }; }),
-        stacks: r.stacks.map(function (st) {
-          return st ? { text: name(st.counts, st.other), agreed: st.agreed, looks: st.looks, unsure: st.unsure } : { text: 'couldn’t be read', agreed: 0, looks: 0, unsure: true };
-        }),
-        unsure: r.doubt.length, missed: r.missed,
-      });
-    }, function (error) {
-      finish({ error: (error && error.message) || 'Couldn’t count that photo.' });
-    });
-  }
-  function labCard(r, i) {
-    var other = r.provider === 'claude' ? 'gemini' : 'claude', info = scanInfo || {};
-    var again = lab.photo && r.photoId === lab.photoId && !lab.busy && info[other];
-    var head = '<div class="lab-head"><b>' + LAB_NAMES[r.provider] + '</b><span class="lab-time">' + secs(r.ms) + '</span></div>';
-    var body;
-    if (r.error) body = '<p class="lab-error">Failed: ' + esc(r.error) + '</p>';
-    else {
-      var total = r.colours.reduce(function (a, c) { return a + c.n; }, 0);
-      body = '<p class="lab-counts">' + r.colours.map(function (c) { return '<span><i class="lab-dot" style="background:' + esc(c.color) + '"></i>' + c.n + ' ' + esc(c.name) + '</span>'; }).join('') +
-        '<span class="lab-total">' + plural(total, 'chip') + '</span></p>' +
-        (r.unsure ? '<p class="lab-flag">' + (r.missed ? 'May have missed a stack. ' : '') + plural(r.stacks.filter(function (st) { return st.unsure; }).length, 'stack') + ' unsure</p>' : '') +
-        '<details class="lab-stacks"><summary>' + plural(r.stacks.length, 'stack') + '</summary><ol>' + r.stacks.map(function (st) {
-          return '<li>' + esc(st.text) + (st.looks ? ' <small>' + st.agreed + ' of ' + st.looks + ' counts agreed</small>' : '') + '</li>';
-        }).join('') + '</ol></details>';
-    }
-    var marks = r.error ? '' : '<button class="btn small' + (r.verdict === 'right' ? ' on' : '') + '" data-act="lab-mark" data-id="' + r.id + '" data-v="right" aria-pressed="' + (r.verdict === 'right') + '">Right</button>' +
-      '<button class="btn small' + (r.verdict === 'wrong' ? ' on' : '') + '" data-act="lab-mark" data-id="' + r.id + '" data-v="wrong" aria-pressed="' + (r.verdict === 'wrong') + '">Wrong</button>';
-    return '<div class="panel lab-card" style="--n:' + i + '"><img class="lab-thumb" src="' + r.thumb + '" alt="">' +
-      '<div class="lab-main">' + head + body + '<div class="lab-actions">' + marks +
-      (again ? '<button class="link quiet" data-act="lab-again" data-provider="' + other + '">Same photo with ' + LAB_NAMES[other] + '</button>' : '') +
-      '</div></div></div>';
-  }
-  function labBoard() {
-    return '<div class="lab-board">' + ['claude', 'gemini'].map(function (p) {
-      var all = lab.results.filter(function (r) { return r.provider === p; }), ok = all.filter(function (r) { return !r.error; });
-      var marked = ok.filter(function (r) { return r.verdict; }), right = marked.filter(function (r) { return r.verdict === 'right'; });
-      var avg = ok.length ? ok.reduce(function (a, r) { return a + r.ms; }, 0) / ok.length : 0;
-      return '<div class="lab-score"><b>' + LAB_NAMES[p] + '</b>' +
-        '<span><em>' + (marked.length ? right.length + '/' + marked.length : '–') + '</em> right</span>' +
-        '<span><em>' + (ok.length ? secs(avg) : '–') + '</em> average</span>' +
-        '<small>' + plural(all.length, 'scan') + (all.length - ok.length ? ', ' + (all.length - ok.length) + ' failed' : '') + '</small></div>';
-    }).join('') + '</div>';
-  }
-
   function startCount(g, pid) {
     var p = playerOf(g, pid);
     var c = { pid: pid, mode: p.amount != null ? 'amount' : 'chips', counts: {}, amount: p.amount != null ? String(p.amount / 100) : '' };
@@ -1839,16 +1823,21 @@
     }
     return lines.join('\n');
   }
-  /* The same summary as a picture: resolves with a PNG blob, or null if this browser can't draw it. */
+  /* The same summary as a picture, drawn the way the results screen looks: the felt under a lamp,
+   * who won the most, everyone best first on an ivory card, and who pays whom on another.
+   * Resolves with a PNG blob, or null if this browser can't draw it. */
   function resultsPicture(g) {
     var f = nightFacts(g), r = f.r, cur = f.cur, name = {};
     g.players.forEach(function (p) { name[p.pid] = p.name || 'Player'; });
     var css = getComputedStyle(document.documentElement);
     var display = css.getPropertyValue('--display').trim() || 'Georgia, serif', bodyFont = css.getPropertyValue('--body').trim() || 'sans-serif';
-    var W = 1080, PAD = 64, IN = 44, ROW = 118, PAY = 92, HEAD = 96;
-    var cardA = IN + f.rows.length * ROW + IN - 20;
-    var cardB = r.payments.length ? HEAD + r.payments.length * PAY + IN - 16 : 0;
-    var top = 372, H = top + cardA + (cardB ? 36 + cardB : 0) + PAD;
+    var W = 1080, PAD = 64, IN = 44, ROW = 124, PAY = 100, HEAD = 100, AV = 72;
+    var top = f.rows.reduce(function (a, x) { return Math.max(a, x.filled ? x.net : 0); }, 0);
+    var winners = f.rows.filter(function (x) { return top > 0 && x.filled && x.net === top; });
+    var hero = winners.length ? 214 : 0;
+    var cardA = IN + f.rows.length * ROW + IN - 28;
+    var cardB = r.payments.length ? HEAD + r.payments.length * PAY + IN - 22 : 0;
+    var start = 356 + hero, H = start + cardA + (cardB ? 36 + cardB : 0) + PAD + 8;
     var c = document.createElement('canvas');
     c.width = W; c.height = H;
     var x = c.getContext('2d');
@@ -1862,52 +1851,72 @@
       return t.trim() + '…';
     };
     var card = function (y, h) {
+      x.save();
+      x.shadowColor = 'rgba(0, 0, 0, 0.45)'; x.shadowBlur = 50; x.shadowOffsetY = 24;
       x.fillStyle = '#f8f4ea';
       x.beginPath();
       if (x.roundRect) x.roundRect(PAD, y, W - 2 * PAD, h, 40); else x.rect(PAD, y, W - 2 * PAD, h);
       x.fill();
+      x.restore();
     };
-    var rule = function (y) { x.fillStyle = '#ddd5c3'; x.fillRect(PAD + IN, y, W - 2 * (PAD + IN), 2); };
-    var shade = x.createLinearGradient(0, 0, 0, H);
-    shade.addColorStop(0, '#23583f'); shade.addColorStop(0.45, '#18402f'); shade.addColorStop(1, '#0e271d');
-    x.fillStyle = shade;
+    var rule = function (y, from) { x.fillStyle = '#ddd5c3'; x.fillRect(from, y, W - PAD - IN - from, 2); };
+    /* A player's initials in a round token, as on every list in the app. */
+    var token = function (who, cx, cy, size) {
+      x.fillStyle = '#efe9da';
+      x.beginPath(); x.arc(cx, cy, size / 2, 0, 2 * Math.PI); x.fill();
+      x.lineWidth = 2; x.strokeStyle = '#c4bba5'; x.stroke();
+      var t = initials(who);
+      x.textBaseline = 'middle';
+      text(t, cx, cy + 2, '700 ' + Math.round(size * (t.length > 2 ? 0.3 : 0.36)) + 'px ' + display, '#1c1a16', 'center');
+      x.textBaseline = 'alphabetic';
+    };
+    // the felt, lit from above
+    var lamp = x.createRadialGradient(W / 2, -H * 0.05, 0, W / 2, -H * 0.05, H * 1.02);
+    lamp.addColorStop(0, '#2a6549'); lamp.addColorStop(0.42, '#18402f'); lamp.addColorStop(1, '#0c2219');
+    x.fillStyle = lamp;
     x.fillRect(0, 0, W, H);
     x.textBaseline = 'alphabetic';
-    text('♠  P O K E R   N I G H T', PAD, 112, '600 30px ' + bodyFont, 'rgba(244, 239, 226, 0.76)');
+    text('♠  P O K E R   N I G H T', PAD, 112, '700 28px ' + bodyFont, 'rgba(244, 239, 226, 0.76)');
     var size = 84, title = g.name || 'Poker night';
     for (x.font = '700 ' + size + 'px ' + display; size > 52 && x.measureText(title).width > W - 2 * PAD; x.font = '700 ' + size + 'px ' + display) size -= 4;
-    text(fit(title, '700 ' + size + 'px ' + display, W - 2 * PAD), PAD, 232, '700 ' + size + 'px ' + display, '#f4efe2');
-    text(fit(f.sub, '500 36px ' + bodyFont, W - 2 * PAD), PAD, 306, '500 36px ' + bodyFont, 'rgba(244, 239, 226, 0.76)');
+    text(fit(title, '700 ' + size + 'px ' + display, W - 2 * PAD), PAD, 228, '700 ' + size + 'px ' + display, '#f4efe2');
+    text(fit(f.sub, '500 35px ' + bodyFont, W - 2 * PAD), PAD, 296, '500 35px ' + bodyFont, 'rgba(244, 239, 226, 0.76)');
+    if (hero) { // who took the most off the table, as the results screen leads with it
+      var who = winners.length > 2 ? winners.length + ' players' : winners.map(function (w) { return w.name || 'Player'; }).join(' and ');
+      text(fit(who + ' won the most', '600 38px ' + bodyFont, W - 2 * PAD), PAD, 392, '600 38px ' + bodyFont, 'rgba(244, 239, 226, 0.82)');
+      text(money(top, cur), PAD - 4, 510, '700 124px ' + display, '#8fe0b3');
+    }
     // Everyone, best first: what they put in and ended with, and what that made their night.
-    card(top, cardA);
-    var right = W - PAD - IN, y = top + IN;
+    card(start, cardA);
+    var right = W - PAD - IN, left = PAD + IN + AV + 28, y = start + IN - 14;
     f.rows.forEach(function (row, i) {
-      if (i) rule(y - 10);
+      if (i) rule(y, left);
       var net = !row.filled ? 'not counted' : netText(row.net, cur), netFont = (row.filled && row.net ? '700 46px ' + display : '600 34px ' + bodyFont);
-      text(net, right, y + 62, netFont, !row.filled || !row.net ? '#5d5749' : row.net > 0 ? '#1c6e47' : '#b3302a', 'right');
-      var room = right - x.measureText(net).width - 40 - (PAD + IN + 64);
-      text(String(i + 1), PAD + IN + 18, y + 60, '600 34px ' + display, '#8a8272', 'center');
-      text(fit(row.name || 'Player', '600 40px ' + bodyFont, room), PAD + IN + 64, y + 44, '600 40px ' + bodyFont, '#1c1a16');
+      text(net, right, y + 78, netFont, !row.filled || !row.net ? '#5d5749' : row.net > 0 ? '#1c6e47' : '#b3302a', 'right');
+      var room = right - x.measureText(net).width - 36 - left;
+      token(row.name || 'Player', PAD + IN + AV / 2, y + ROW / 2, AV);
+      text(fit(row.name || 'Player', '600 40px ' + bodyFont, room), left, y + 58, '600 40px ' + bodyFont, '#1c1a16');
       text(fit('in ' + money(row.paid, cur) + (row.filled ? ' · out ' + money(row.out, cur) : '') + (row.buys ? ' · ' + plural(row.buys, 'rebuy') : ''), '500 29px ' + bodyFont, room),
-        PAD + IN + 64, y + 86, '500 29px ' + bodyFont, '#5d5749');
+        left, y + 99, '500 29px ' + bodyFont, '#5d5749');
       y += ROW;
     });
     if (cardB) {
-      var by = top + cardA + 36;
+      var by = start + cardA + 36, small = 60, from0 = PAD + IN + small + 24;
       card(by, cardB);
-      text('Who pays whom', PAD + IN, by + 64, '700 40px ' + display, '#1c1a16');
+      text('Who pays whom', PAD + IN, by + 70, '700 42px ' + display, '#1c1a16');
       y = by + HEAD;
       r.payments.forEach(function (p) {
-        rule(y - 6);
+        rule(y, PAD + IN);
         var amount = money(p.amount, cur);
-        text(amount, right, y + 56, '700 40px ' + display, '#1c1a16', 'right');
+        text(amount, right, y + 64, '700 42px ' + display, '#1c1a16', 'right');
         // The two names are drawn apart, so the arrow keeps pointing at who is paid whatever
         // direction their names are written in.
-        var font = '500 38px ' + bodyFont, room = right - x.measureText(amount).width - 40 - (PAD + IN), gap = 70;
+        var font = '600 38px ' + bodyFont, room = right - x.measureText(amount).width - 36 - from0, gap = 74;
+        token(name[p.from], PAD + IN + small / 2, y + PAY / 2 + 1, small);
         var from = fit(name[p.from], font, (room - gap) / 2), fromW = x.measureText(from).width;
-        text(from, PAD + IN, y + 54, font, '#1c1a16');
-        text('→', PAD + IN + fromW + gap / 2, y + 54, font, '#5d5749', 'center');
-        text(fit(name[p.to], font, room - gap - fromW), PAD + IN + fromW + gap, y + 54, font, '#1c1a16');
+        text(from, from0, y + 63, font, '#1c1a16');
+        text('→', from0 + fromW + gap / 2, y + 62, '500 38px ' + bodyFont, '#6a6353', 'center');
+        text(fit(name[p.to], font, room - gap - fromW), from0 + fromW + gap, y + 63, font, '#1c1a16');
         y += PAY;
       });
     }
@@ -2369,20 +2378,6 @@
       if (!g || !ui.count || ui.scanJob) return;
       openScanner(countFromPhoto);
     },
-    'lab-scan': function (el) {
-      var provider = el.dataset.provider;
-      if (lab.busy) return;
-      openScanner(function (photo) { labScan(provider, photo); });
-    },
-    'lab-again': function (el) { if (lab.photo) labScan(el.dataset.provider, lab.photo); },
-    'lab-mark': function (el) {
-      var r = lab.results.filter(function (x) { return x.id === el.dataset.id; })[0];
-      if (!r) return;
-      r.verdict = r.verdict === el.dataset.v ? null : el.dataset.v;
-      saveLab();
-      render();
-    },
-    'lab-clear': function () { lab.results = []; saveLab(); render(); },
     'scan-shoot': scanShoot,
     'scan-close': closeScanner,
     'scan-photo': function () { var onShot = scan && scan.onShot; closeScanner(); pickPhoto(onShot); },
@@ -2485,8 +2480,12 @@
     if (e.target.classList && e.target.classList.contains('sheet-wrap')) return closeSheet();
     var el = e.target.closest('[data-act]');
     if (!el || el.disabled) return;
+    // A choice in a row of choices: note which one was on, so its thumb can glide to the new one.
+    var seg = el.closest('.segmented');
+    if (seg) ui.segFrom = { id: seg.dataset.seg, at: $$('button', seg).map(function (b) { return b.getAttribute('aria-checked'); }).indexOf('true') };
     var fn = actions[el.dataset.act];
     if (fn) fn(el);
+    ui.segFrom = null;
   });
   document.addEventListener('submit', function (e) {
     var form = e.target.closest('[data-form]');
@@ -2713,6 +2712,7 @@
     var vv = window.visualViewport;
     document.documentElement.style.setProperty('--vh', (vv ? vv.height : window.innerHeight) + iosShortfall() + 'px');
     if (vv && vv.offsetTop) window.scrollTo(0, 0);
+    placeSeats(); // the table is as big as the screen lets it be
   }
   if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', fitViewport);
